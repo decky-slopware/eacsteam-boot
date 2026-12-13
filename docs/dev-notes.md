@@ -209,6 +209,22 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
     Microsoft UEFI CA (shim) + shim's vendor/MOK certs — keep the owner key out of the EAC chain
     (owner key only for the Valve-kernel SB entry).
   * Steam Deck explicitly unsupported (key enrolment can brick it). Ally X has Restore factory keys.
+- EAC standalone service (Epic doc, via maintainer): download
+  https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup,
+  `sudo ./easyanticheat_eos_setup install standalone`; revert `easyanticheat_eos uninstall standalone`.
+  Needed when EGL is a Flatpak; works without EGL. From its help/strings (sha256 f7ca164b…
+  on 2026-12-13, 3.8 MB ELF, not pinnable): immutable OS detection (/usr ro, or ID=steamos) →
+  builds sysext /var/lib/extensions/easyanticheat_eos.raw (mke2fs, extension-release ID=_any)
+  with /usr/local/bin/easyanticheat_eos + easyanticheat_eos.{socket,service} +
+  sockets.target.d drop-in; runs `systemd-sysext refresh`, daemon-reload, enables the socket.
+  Users authorized in /var/lib/easyanticheat_eos/authorizedusers/<uid> (`--uid=`). Commands:
+  install/uninstall/repair/authorizeuser/verify-installation/verify-and-install, --immutable=.
+  → `eac install` now does this (default); old polkit route = `--via-launcher`. After the
+  refresh on the EAC entry, eacsteam re-runs mounts.eac_boot_setup (refresh re-mounts /usr).
+  Consequence: the writable /usr/lib/systemd/system + /usr/local/bin overlays (WRITABLE_DIRS)
+  are probably unnecessary → drop them once EAC is confirmed working. UNKNOWN: whether
+  /var/lib/extensions survives SteamOS A/B updates (the user's inputplumber sysext lives there
+  too — check after the next update; else add a boot-time `repair`).
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

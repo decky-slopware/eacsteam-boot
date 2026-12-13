@@ -116,13 +116,16 @@ All built in. The setup wizard's last step does it, or the Decky plugin's button
 
 ```bash
 sudo eacsteam epic install --apply     # Epic's official AppImage, wrapper, launcher links
-sudo eacsteam eac install --apply      # on the EAC entry: gets Easy Anti-Cheat installed
+sudo eacsteam eac install --apply      # Easy Anti-Cheat's service (Epic's standalone setup)
 ```
 
-`eac install` works in Game Mode and needs no password. It opens a 15-minute approval window:
-a polkit rule that expires by itself. It then starts Fortnite through the launcher, whose
-anti-cheat bootstrapper installs EAC. As soon as EAC's service appears, eacsteam closes the
-window, enables and starts the service, and keeps it enabled across SteamOS updates. You only
+`eac install` runs Epic's documented standalone service setup
+(`easyanticheat_eos_setup install standalone`): the service for every game, no launcher or game
+needed (and the only way when the launcher is a Flatpak). On SteamOS the setup builds a
+systemd-sysext image in `/var/lib/extensions`, so it doesn't need a writable `/usr`. The service
+is socket-activated: it only runs while a protected game does. `eac uninstall` reverts it. The
+old route (the launcher's bootstrapper during a 15-minute polkit window) is `--via-launcher`.
+You only
 sign in to Epic and install Fortnite yourself. Sign in once from **Desktop Mode**: the launcher
 signs in through a web browser, which Game Mode doesn't have. It remembers you afterwards. The plugin also adds the launcher and Fortnite
 to your Steam library.

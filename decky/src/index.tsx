@@ -43,6 +43,8 @@ interface EacStatus {
   approval_window_open: boolean;
   launcher_installed: boolean;
   ready: boolean;
+  standalone: boolean;       // Epic's standalone service (sysext on SteamOS), socket-activated
+  user_authorized: boolean;
 }
 
 const getStatus = callable<[], JsonResult<Status>>("status");
@@ -256,12 +258,14 @@ function Content() {
         {eac && (
           <PanelSectionRow>
             <Field label="Easy Anti-Cheat">
-              {eac.units.length ? eac.units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet"}
+              {eac.standalone
+                ? `installed${eac.user_authorized ? "" : " (user not authorized)"}; starts with the game`
+                : eac.units.length ? eac.units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet"}
               {eac.approval_window_open ? " (installing…)" : ""}
             </Field>
           </PanelSectionRow>
         )}
-        {eac && eac.booted_eac && eac.units.some((u) => u.active !== "active") && (
+        {eac && eac.booted_eac && !eac.standalone && eac.units.some((u) => u.active !== "active") && (
           <PanelSectionRow>
             <ButtonItem layout="below" onClick={async () => { const r = await eacStart(); if (!r.ok) showText("Couldn't start it", r.output); refresh(); }}>Start Easy Anti-Cheat</ButtonItem>
           </PanelSectionRow>
@@ -289,24 +293,12 @@ function Content() {
             }}>Add launcher and Fortnite to Steam</ButtonItem>
           </PanelSectionRow>
         )}
-        {epic?.installed && eac && eac.units.length === 0 && (
+        {eac && !eac.standalone && eac.units.length === 0 && (
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={() => {
-              if (!eac.booted_eac) {
-                reboot("eac", "SteamOS EAC (Easy Anti-Cheat installs from there)");
-                return;
-              }
-              planThenApply("eac-install", "Install Easy Anti-Cheat", async () => {
-                // Start Fortnite through Steam so it shows in Game Mode; the launcher's
-                // bootstrapper installs EAC while eacsteam's approval window is open.
-                const added = await addShortcuts(epic.shortcuts).catch(() => []);
-                const known: Record<string, number> = JSON.parse(localStorage.getItem(SHORTCUT_KEY) ?? "{}");
-                const id = known["Fortnite"];
-                if (id) SteamClient.Apps.RunGame(((BigInt(id) << 32n) | 0x02000000n).toString(), "", -1, 100);
-                toaster.toast({ title: "eacsteam", body: `${added.length ? "Added to Steam. " : ""}Sign in and start Fortnite; EAC installs without a password for 15 minutes.` });
-                refresh();
-              });
-            }}>Install Easy Anti-Cheat</ButtonItem>
+            <ButtonItem layout="below" onClick={() =>
+              // Epic's standalone setup: no launcher, game or reboot needed.
+              planThenApply("eac-install", "Install Easy Anti-Cheat's service", refresh)
+            }>Install Easy Anti-Cheat</ButtonItem>
           </PanelSectionRow>
         )}
       </PanelSection>

@@ -231,9 +231,11 @@ function Content() {
                 window.SP_REACT.createElement(DFL.Field, { label: `${ICON[c.status] ?? "?"} ${c.requirement}`, description: c.detail })))),
             eac && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { label: "Easy Anti-Cheat" },
-                    eac.units.length ? eac.units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet",
+                    eac.standalone
+                        ? `installed${eac.user_authorized ? "" : " (user not authorized)"}; starts with the game`
+                        : eac.units.length ? eac.units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet",
                     eac.approval_window_open ? " (installing…)" : ""))),
-            eac && eac.booted_eac && eac.units.some((u) => u.active !== "active") && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+            eac && eac.booted_eac && !eac.standalone && eac.units.some((u) => u.active !== "active") && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: async () => { const r = await eacStart(); if (!r.ok)
                         showText("Couldn't start it", r.output); refresh(); } }, "Start Easy Anti-Cheat")))),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Epic Games / Fortnite" },
@@ -251,24 +253,10 @@ function Content() {
                             showText("Couldn't add shortcuts", String(e));
                         }
                     } }, "Add launcher and Fortnite to Steam"))),
-            epic?.installed && eac && eac.units.length === 0 && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => {
-                        if (!eac.booted_eac) {
-                            reboot("eac", "SteamOS EAC (Easy Anti-Cheat installs from there)");
-                            return;
-                        }
-                        planThenApply("eac-install", "Install Easy Anti-Cheat", async () => {
-                            // Start Fortnite through Steam so it shows in Game Mode; the launcher's
-                            // bootstrapper installs EAC while eacsteam's approval window is open.
-                            const added = await addShortcuts(epic.shortcuts).catch(() => []);
-                            const known = JSON.parse(localStorage.getItem(SHORTCUT_KEY) ?? "{}");
-                            const id = known["Fortnite"];
-                            if (id)
-                                SteamClient.Apps.RunGame(((BigInt(id) << 32n) | 0x02000000n).toString(), "", -1, 100);
-                            toaster.toast({ title: "eacsteam", body: `${added.length ? "Added to Steam. " : ""}Sign in and start Fortnite; EAC installs without a password for 15 minutes.` });
-                            refresh();
-                        });
-                    } }, "Install Easy Anti-Cheat")))),
+            eac && !eac.standalone && eac.units.length === 0 && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => 
+                    // Epic's standalone setup: no launcher, game or reboot needed.
+                    planThenApply("eac-install", "Install Easy Anti-Cheat's service", refresh) }, "Install Easy Anti-Cheat")))),
         installed && (window.SP_REACT.createElement(DFL.PanelSection, { title: "Maintenance" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply("repair", "Repair", refresh) }, "Repair")),

@@ -392,6 +392,9 @@ def cmd_eac(args):
     if args.action == "status":
         st = eac.status()
         lines = [f"running EAC entry:  {'yes' if st['booted_eac'] else 'no'}",
+                 f"standalone service: {'installed' if st['standalone'] else 'no'}"
+                 + (f" (sysext image, user {'authorized' if st['user_authorized'] else 'NOT authorized'})"
+                    if st['standalone'] else ""),
                  f"unit dir writable:  {'yes' if st['unit_dir_writable'] else 'no'}",
                  f"approval window:    {'open' if st['approval_window_open'] else 'closed'}",
                  "services:           " + (", ".join(f"{u['unit']} ({u['enabled']}, {u['active']})" for u in st["units"])
@@ -403,7 +406,12 @@ def cmd_eac(args):
         return 0 if eac.wait(args.timeout) else 1
     acts = Actions(args.apply)
     if args.action == "install":
-        eac.install(acts, minutes=args.minutes, launch=not args.no_launch)
+        if args.via_launcher:
+            eac.install(acts, minutes=args.minutes, launch=not args.no_launch)
+        else:
+            eac.install_standalone(acts)
+    elif args.action == "uninstall":
+        eac.uninstall_standalone(acts)
     elif args.action == "cancel":
         eac.close_window(acts)
     elif args.action == "start":
@@ -422,7 +430,7 @@ def cmd_epic(args):
     if args.action in ("install", "update"):
         epic.install(acts, update=args.action == "update")
         if args.apply:
-            print(EPIC_NEXT)
+            print(EPIC_READY)
     elif args.action == "uninstall":
         epic.uninstall(acts, keep_appimage=args.keep_appimage)
     if not args.apply:
@@ -446,10 +454,10 @@ def cmd_self_update(args):
         print("\nThat was a dry run. Run again with --apply to do it.")
 
 
-EPIC_NEXT = """
-Epic Games Launcher is ready. Next: Easy Anti-Cheat, on the EAC entry:
+EPIC_READY = """
+Epic Games Launcher is ready. If Easy Anti-Cheat's service isn't installed yet:
     sudo eacsteam eac install --apply
-(or 'Install Easy Anti-Cheat' in the Decky plugin). No password or Desktop Mode needed.
+(or 'Install Easy Anti-Cheat' in the Decky plugin). It doesn't need the launcher or a game.
 """
 
 
@@ -469,7 +477,7 @@ What happens (each step asks first; nothing is changed in a dry run):
   4. ask the firmware to trust the kernel vendor's key (one screen after a reboot)
   5. only with your own keys: enroll them (factory keys are cleared in the BIOS first)
   6. turn Secure Boot on, reboot into "SteamOS EAC", and check everything
-  7. install the Epic Games Launcher and Easy Anti-Cheat (no password prompts, works in Game Mode)
+  7. install the Epic Games Launcher and Easy Anti-Cheat's service (Epic's standalone setup)
 """
 
 
@@ -554,6 +562,7 @@ def cmd_setup(args):
         save_state(st)
         step("7. Epic Games Launcher and Easy Anti-Cheat")
         epic.install(acts)
+        eac.install_standalone(acts)
         print(EPIC_NEXT)
 
 
@@ -612,16 +621,13 @@ If the key turns out not to be trusted there, setup simply asks for a new reques
 """
 
 EPIC_NEXT = """
-Next:
+Easy Anti-Cheat's service is installed (Epic's standalone install: every game, no launcher
+needed; it only runs while a protected game does). Next:
   1. Add the launcher and Fortnite to Steam: Decky plugin > "Add launcher and Fortnite to Steam"
      (apps started from a terminal don't show up in Game Mode).
   2. Sign in once from Desktop Mode (the launcher signs in through a web browser, which Game
      Mode doesn't have): Steam > Power > Switch to Desktop, start "Epic Games Launcher", sign in.
-     It remembers you. Then install Fortnite (there or from Game Mode via Steam).
-  3. When Fortnite is installed: Decky plugin > "Install Easy Anti-Cheat", or
-         sudo eacsteam eac install --apply
-     then start Fortnite from Steam within 15 minutes. Its first start installs Easy Anti-Cheat
-     without a password prompt; eacsteam then enables the service and keeps it enabled.
+  3. Install Fortnite, then play it from the EAC entry (`eacsteam check` should say 12/12).
 """
 
 SETUP_MODE_HOWTO = """
@@ -711,7 +717,9 @@ def build_parser():
     sp.add_argument("action", choices=["status", "create-keys", "enroll", "mok-enroll", "mok-cancel"])
     sp.add_argument("--with-cachyos-ca", action="store_true")
     sp = add("eac", cmd_eac, "install and manage Easy Anti-Cheat", apply=True)
-    sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "cancel", "start", "wait"])
+    sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "uninstall", "cancel", "start", "wait"])
+    sp.add_argument("--via-launcher", action="store_true",
+                    help="old way: let the launcher's bootstrapper install it during a short polkit window")
     sp.add_argument("--minutes", type=int, default=eac.WINDOW_MIN, help="approval window length")
     sp.add_argument("--no-launch", action="store_true", help="don't start Fortnite (the plugin starts it via Steam)")
     sp.add_argument("--timeout", type=int, default=eac.WINDOW_MIN * 60, help=argparse.SUPPRESS)
