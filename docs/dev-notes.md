@@ -31,8 +31,8 @@ Waiting on the device (next things to learn):
    socket still up? eacsteam menu re-synced for the new slot?
 
 Planned next work:
-- Valve-kernel Secure Boot entry (factory -> owner keys) — see the TODO bullet in the progress
-  log: no --firmware-builtin on ASUS, restore dbxDefault, keep owner key out of the EAC chain.
+- Valve-kernel Secure Boot entry (factory -> owner keys): code ready (`sb use-own-keys`, then
+  setup), see "Owner-key prep" in the progress log; first device run pending.
 - Drop the remaining --via-launcher/polkit-window path once the standalone route is proven.
 - The one-pass setup (85b06c2+) hasn't been run end to end on a device yet (the device was set
   up step by step with the older wizard).
@@ -296,6 +296,14 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   iommu.passthrough=0 and intel_iommu=on at boot."** On an AMD machine. So EAC string-matches
   the cmdline (same list as CachyOS's EAC options). Added intel_iommu=on to the EAC args and to
   check.py's IOMMU check. Lesson: EAC checks cmdline words literally; keep CachyOS's list in sync.
+- Owner-key prep (implemented, NOT run on a device): automatic SB var backups (every
+  `setup --apply`, deduped by digest; forced before clearing and before enrolling;
+  `sb backup`). Vendor certs kept via sbctl's custom folders (keys/custom/{db,KEK}/vendor-*.der,
+  from dbDefault/KEKDefault + newest pre-clear backup, minus the 7 CNs sbctl 0.18 --microsoft
+  adds, deduped by bytes). dbx restored between KEK and PK (still Setup Mode) from the larger of
+  dbxDefault / pre-clear backup, written with an empty-signature AUTH_2 header (efitools
+  `efi-updatevar -e` style), attrs 0x27; non-fatal. UNKNOWN: whether ASUS/AMI accepts that write
+  in Setup Mode. `sb use-own-keys` sets SB_KEYS=owner + SB_ENTRY=yes. SB_KEEP_VENDOR_CERTS=no opts out.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

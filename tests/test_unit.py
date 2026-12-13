@@ -445,3 +445,93 @@ class MokVisibility(unittest.TestCase):
             self.assertIs(mok.is_enrolled(b"cert"), False)
         with mock.patch.object(mok, "enrolled_certs", return_value=[b"cert"]):
             self.assertIs(mok.is_enrolled(b"cert"), True)
+
+
+def _fake_cert(cn):
+    name = cn.encode()
+    return b"\x30\x82FAKE" + b"\x06\x03\x55\x04\x03\x0c" + bytes([len(name)]) + name + b"\x00" * 8
+
+
+def _write_var(name, guid, data, attrs=0x27):
+    os.makedirs(efi.EFIVARS, exist_ok=True)
+    with open(f"{efi.EFIVARS}/{name}-{guid}", "wb") as f:
+        f.write(struct.pack("<I", attrs) + data)
+
+
+def _esl(*certs):
+    return b"".join(efi.make_signature_list(c, owner="77fa9abd-0359-4d32-bd60-28f4e78f784b") for c in certs)
+
+
+class SecureBootKeep(unittest.TestCase):
+    """Owner-key enrollment keeps the vendor's certs and the revocation list."""
+
+    def setUp(self):
+        import shutil
+        from unittest import mock
+        from eacsteam import secureboot
+        self.sb = secureboot
+        shutil.rmtree(efi.EFIVARS, ignore_errors=True)
+        shutil.rmtree(secureboot.backup_root(), ignore_errors=True)
+        shutil.rmtree(secureboot.sbctl_dir(), ignore_errors=True)
+        self.asus_db = _fake_cert("ASUSTeK Notebook SW Key Certificate")
+        self.asus_kek = _fake_cert("ASUSTeK Notebook KEK Certificate")
+        self.ms = _fake_cert("Microsoft Corporation UEFI CA 2011")
+        self.ms_kek = _fake_cert("Microsoft Corporation KEK CA 2011")
+        g, db = efi.EFI_GLOBAL, efi.EFI_IMAGE_SECURITY_DB
+        _write_var("dbDefault", g, _esl(self.asus_db, self.ms))
+        _write_var("KEKDefault", g, _esl(self.asus_kek, self.ms_kek))
+        _write_var("PKDefault", g, _esl(_fake_cert("ASUSTeK Notebook PK Certificate")))
+        _write_var("dbxDefault", g, _esl(_fake_cert("revoked1"), _fake_cert("revoked2")))
+        _write_var("db", db, _esl(self.asus_db, self.ms, self.asus_db))
+        _write_var("KEK", g, _esl(self.asus_kek, self.ms_kek))
+        _write_var("PK", g, _esl(_fake_cert("ASUSTeK Notebook PK Certificate")))
+        _write_var("dbx", db, _esl(_fake_cert("revoked1"), _fake_cert("revoked2"), _fake_cert("revoked3")))
+        _write_var("SetupMode", g, b"\x00")
+        _write_var("SecureBoot", g, b"\x01")
+        self.patch = mock.patch.object(secureboot, "owner_db_cert", return_value=None)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def test_backup_dedupes(self):
+        a = self.sb.backup_vars()
+        self.assertEqual(self.sb.backup_vars(), a)
+        self.assertEqual(len(self.sb.backups()), 1)
+        self.assertEqual(self.sb.pre_clear_backup(), a)
+
+    def test_vendor_certs_skip_microsoft_and_duplicates(self):
+        self.sb.backup_vars()
+        v = self.sb.vendor_certs()
+        self.assertEqual(v["db"], [self.asus_db])
+        self.assertEqual(v["KEK"], [self.asus_kek])
+        from eacsteam.common import Actions
+        self.sb.stage_vendor_certs(Actions(True), v)
+        self.assertEqual(len(os.listdir(self.sb.custom_dir("db"))), 1)
+        self.assertTrue(self.sb.has_custom_certs())
+        self.sb.stage_vendor_certs(Actions(True), {"db": [], "KEK": []})
+        self.assertFalse(self.sb.has_custom_certs())
+
+    def test_dbx_restore_after_clear(self):
+        self.sb.backup_vars()
+        for n, g in (("db", efi.EFI_IMAGE_SECURITY_DB), ("KEK", efi.EFI_GLOBAL), ("PK", efi.EFI_GLOBAL),
+                     ("dbx", efi.EFI_IMAGE_SECURITY_DB)):
+            os.unlink(f"{efi.EFIVARS}/{n}-{g}")
+        _write_var("SetupMode", efi.EFI_GLOBAL, b"\x01")
+        label, src = self.sb.dbx_source()
+        self.assertIn("backup", label)
+        self.assertEqual(len(efi.signature_lists(src)), 3)
+        from eacsteam.common import Actions
+        self.sb.restore_dbx(Actions(True))
+        with open(f"{efi.EFIVARS}/dbx-{efi.EFI_IMAGE_SECURITY_DB}", "rb") as f:
+            raw = f.read()
+        self.assertEqual(struct.unpack_from("<I", raw)[0], 0x27)
+        self.assertEqual(struct.unpack_from("<I", raw, 4 + 16)[0], 24)  # WIN_CERTIFICATE.dwLength
+        self.assertEqual(raw[4 + 16 + 24:], src)
+
+    def test_auth_payload_layout(self):
+        import datetime
+        p = self.sb.setup_mode_auth_payload(b"ESL", datetime.datetime(2026, 12, 13, 1, 2, 3))
+        self.assertEqual(len(p), 16 + 24 + 3)
+        self.assertEqual(struct.unpack_from("<H", p)[0], 2026)
+        self.assertEqual(struct.unpack_from("<HH", p, 16 + 4), (0x0200, 0x0EF1))

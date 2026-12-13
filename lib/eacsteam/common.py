@@ -45,6 +45,8 @@ DEFAULT_CONFIG = {
     # auto: factory when it works (MOK-trusted kernel, Microsoft UEFI CA in db, own
     # key not enrolled), else owner. Switching factory -> owner later is supported.
     "SB_KEYS": "auto",
+    # Owner keys: also keep the firmware vendor's own certs (ASUS's db and KEK certs).
+    "SB_KEEP_VENDOR_CERTS": "yes",
     "SB_ENTRY": "no",                # yes: also a Secure Boot entry for Valve's kernel (writes a
                                      # ~15 MB signed copy to the ESP after each SteamOS update)
     # LSMs for the EAC kernel. Must contain bpf. Arch/SteamOS default + bpf.

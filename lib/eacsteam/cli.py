@@ -376,6 +376,8 @@ def cmd_default(args):
 def cmd_sb(args):
     if args.action == "status":
         s = secureboot.status()
+        s["backups"] = [os.path.basename(d) for d, _ in secureboot.backups()]
+        s["vendor_certs_to_keep"] = {k: [efi.common_name(d) for d in v] for k, v in secureboot.vendor_certs().items()}
         out(args, s, "\n".join(f"{k:<20} {v}" for k, v in s.items()))
         return
     require_root()
@@ -384,7 +386,21 @@ def cmd_sb(args):
         if args.action == "create-keys":
             secureboot.create_keys(acts)
         elif args.action == "enroll":
-            secureboot.enroll(acts, with_cachyos_ca=args.with_cachyos_ca, assume_yes=args.yes)
+            secureboot.enroll(acts, with_cachyos_ca=args.with_cachyos_ca, assume_yes=args.yes,
+                              keep_vendor=load_config().get("SB_KEEP_VENDOR_CERTS", "yes") != "no")
+        elif args.action == "use-own-keys":
+            def switch():
+                save_config_value("SB_KEYS", "owner")
+                save_config_value("SB_ENTRY", "yes")
+            acts.do("use your own Secure Boot keys (SB_KEYS=owner) and add the Valve-kernel Secure Boot "
+                    "entry (SB_ENTRY=yes: a signed ~15 MB copy of Valve's kernel on the ESP, refreshed "
+                    "after SteamOS updates)", switch)
+            if args.apply:
+                print("\nNext: `sudo eacsteam setup --apply` creates your keys and guides you through "
+                      "clearing the factory keys once.")
+        elif args.action == "backup":
+            acts.do("save every Secure Boot variable to " + secureboot.backup_root(),
+                    secureboot.backup_vars, True)
         elif args.action == "mok-enroll":
             kid = sync.active_kernel_id(load_config(), load_state())
             cert = os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der")
@@ -517,6 +533,8 @@ def cmd_setup(args):
             print("\nThat was a dry run. Run `sudo eacsteam setup --apply` to do it.")
             return
         do_install(acts, args.yes)
+        if efi.is_uefi():
+            secureboot.backup_vars()  # no-op when nothing changed since the last one
         st = load_state()
         if st.get("setup_step") != "done":
             st["setup_step"] = "installed"
@@ -538,9 +556,13 @@ def cmd_setup(args):
             sync.sync()  # adds the Secure Boot entry for the Valve kernel now that keys exist
             if not (sb["owner_db_enrolled"] and not sb["setup_mode"]):
                 if not sb["setup_mode"]:
+                    secureboot.backup_vars(force=True)
                     print(SETUP_MODE_HOWTO)
+                    if confirm("Reboot into the BIOS now?", args.yes):
+                        run(["systemctl", "reboot", "--firmware-setup"])
                     return
-                secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes)
+                secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes,
+                                  keep_vendor=cfg.get("SB_KEEP_VENDOR_CERTS", "yes") != "no")
         else:
             step("Secure Boot keys: keeping the factory keys")
             log("the firmware's db has Microsoft's UEFI CA, which signs Fedora's shim: nothing to enroll")
@@ -652,14 +674,17 @@ FINISH = """
 """
 
 SETUP_MODE_HOWTO = """
-Next: clear the factory Secure Boot keys so yours can be enrolled.
-  1. Power off. Hold Volume Down and press Power to open the BIOS (Ally X).
+Next: clear the factory Secure Boot keys so yours can be enrolled. The current ones are backed
+up in /home/.eacsteam/backup; ASUS's own certs and the revocation list (dbx) are put back
+from there or from the factory defaults.
+  1. `sudo systemctl reboot --firmware-setup` (or power off, hold Volume Down + Power).
   2. Advanced mode (F7 / the on-screen button) > Security > Secure Boot.
   3. Secure Boot Mode: Custom. Key Management > "Clear Secure Boot keys" (or "Delete all keys").
-  4. Keep Secure Boot itself disabled for now. Save and exit (F10).
-  5. SteamOS starts as usual. Run `sudo eacsteam setup --apply` again.
-Clearing keys is safe: with no keys the firmware boots everything, and "Restore factory keys"
-in the same menu brings the ASUS defaults back at any time.
+  4. Leave the Secure Boot switch as it is. Save and exit (F10).
+  5. SteamOS starts (with no keys the firmware boots everything). Run
+     `sudo eacsteam setup --apply` again: it enrolls Microsoft's, ASUS's and your keys.
+If the Secure Boot switch turned itself off, turn it back on in the BIOS afterwards.
+"Restore factory keys" in the same menu brings the ASUS defaults back at any time.
 """
 
 
@@ -711,7 +736,7 @@ def build_parser():
     sp = add("default", cmd_default, "default entry of eacsteam's menu")
     sp.add_argument("entry")
     sp = add("sb", cmd_sb, "Secure Boot keys and MOK", apply=True)
-    sp.add_argument("action", choices=["status", "create-keys", "enroll", "mok-enroll", "mok-cancel"])
+    sp.add_argument("action", choices=["status", "backup", "use-own-keys", "create-keys", "enroll", "mok-enroll", "mok-cancel"])
     sp.add_argument("--with-cachyos-ca", action="store_true")
     sp = add("eac", cmd_eac, "install and manage Easy Anti-Cheat", apply=True)
     sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "uninstall", "cancel", "start", "wait"])
