@@ -151,6 +151,9 @@ def eac_args(valve_args, lsm, early_modules, extra=""):
         lsms.insert(0, "lockdown")
     req = [
         "lockdown=integrity",
+        # Redundant with lockdown (it already refuses unsigned modules), but CachyOS's EAC
+        # options state it explicitly, so it's measured into PCR 8 too.
+        "module.sig_enforce=1",
         "sysctl.kernel.kexec_load_disabled=1",
         "lsm=" + ",".join(lsms),
         "iommu.passthrough=0",

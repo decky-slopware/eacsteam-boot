@@ -193,10 +193,22 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - TODO (maintainer wants it later): Valve-kernel Secure Boot entry = factory -> owner keys
   (SB_KEYS=owner, SB_ENTRY=yes, setup). Before doing it on the device: (1) keep the factory
   db/KEK certs too (ASUSTeK Notebook SW Key / KEK may matter for ASUS EFI tools/capsules):
-  sbctl `enroll-keys --firmware-builtin` (from *Default vars) — check the pinned sbctl has it;
+  NOT sbctl `--firmware-builtin`: CachyOS wiki says on ASUS (and Gigabyte) boards it can
+  create duplicate entries and a "Secure Boot Violation"; append the ASUS certs ourselves or skip;
   (2) "Clear Secure Boot keys" may wipe dbx: re-enroll dbxDefault afterwards (sbctl doesn't);
   (3) ESP room for the ~15 MB signed Valve kernel copy (32 MiB floor). No own MOK ever
   (Epic: MOKs must be well-known) — owner key goes into db only.
+- CachyOS EAC wiki (read 2026-12-13, page updated 2026-11-26) takeaways:
+  * Their EAC options: lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf
+    iommu.passthrough=0 intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1.
+    → added module.sig_enforce=1 to ours. intel_iommu=on is Intel-only (AMD IOMMU is on by
+    default). They also say the options "must contain root=": SteamOS has no root=
+    (steamos.efi=…); whether EAC itself cares is UNKNOWN — watch for "system not supported".
+  * Boot managers signed with the owner's own key (their GRUB/rEFInd) don't pass EAC; their
+    eac-status warns "Boot was also verified by Database Key". Our EAC chain is verified only by
+    Microsoft UEFI CA (shim) + shim's vendor/MOK certs — keep the owner key out of the EAC chain
+    (owner key only for the Valve-kernel SB entry).
+  * Steam Deck explicitly unsupported (key enrolment can brick it). Ally X has Restore factory keys.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
