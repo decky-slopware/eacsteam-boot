@@ -83,6 +83,20 @@ def ensure_addon(kmeta, cfg):
     return summary
 
 
+def addon_modules(kid, cfg):
+    """Read-only: the module names in a kernel's built add-on (what `sync` puts in
+    rd.modules-load=), or None when the add-on isn't built for the current list."""
+    have = json.loads(read_text(addon_path(kid) + ".json", "null") or "null")
+    want = {"modules": cfg["EARLY_MODULES"].split(), "version": 1}
+    if not (os.path.exists(addon_path(kid)) and have and have.get("request") == want):
+        return None
+    return _module_names(have["summary"])
+
+
+def _module_names(summary):
+    return [os.path.basename(m).split(".ko")[0] for m in summary["modules"]]
+
+
 def sb_keys_ready():
     return os.path.exists(os.path.join(STATE, "sbctl", "keys", "db", "db.key"))
 
@@ -174,8 +188,7 @@ def plan_entries(cfg, st, info, boot_uuid, boot_rel, check_esp=True):
     for k in order:
         summary = ensure_addon(k, cfg)
         lsm = cfg["LSM"]
-        args = bootcfg.eac_args(info["args"], lsm, [os.path.basename(m).split(".ko")[0] for m in summary["modules"]],
-                                cfg.get("EXTRA_EAC_ARGS", ""))
+        args = bootcfg.eac_args(info["args"], lsm, _module_names(summary), cfg.get("EXTRA_EAC_ARGS", ""))
         kdir_rel = f"{boot_rel}/{esp_kernel_rel(k['id'])}"
         entries.append({
             "id": "eac" if k["id"] == active else f"eac-{k['id']}",
@@ -206,7 +219,17 @@ def describe_plan():
     cfg = load_config()
     slot = steamos.selected_slot()
     info = steamos.slot_boot_info(slot, stash=False)
-    args = bootcfg.eac_args(info["args"], cfg["LSM"], cfg["EARLY_MODULES"].split(), cfg.get("EXTRA_EAC_ARGS", ""))
+    # Same module list as `sync`: the built add-on's (only modules this kernel
+    # has as files; built-ins drop out). Before the first build: the requested list.
+    mods = None
+    try:
+        kid = active_kernel_id(cfg, load_state())
+        mods = addon_modules(kid, cfg) if kid else None
+    except (Error, OSError, ValueError, KeyError):
+        pass
+    if mods is None:
+        mods = cfg["EARLY_MODULES"].split()
+    args = bootcfg.eac_args(info["args"], cfg["LSM"], mods, cfg.get("EXTRA_EAC_ARGS", ""))
     removed = [a for a in info["args"] if a not in args]
     added = [a for a in args if a not in info["args"]]
     return (f"write the boot menu to {boot_dir()}/menu.cfg for image {slot}:\n"
