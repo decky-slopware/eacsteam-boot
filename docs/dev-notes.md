@@ -292,6 +292,10 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   IMU is on I2C, works), ec_sys (EC debug access; some fan tools use it), acpi_configfs,
   erst-dbg, zotac-zone-platform, kbatt/kfan (unknown, not identified). Differences inside shared
   drivers (gamescope/HDR/power patches) not compared.
+- **First Fortnite start on the EAC entry (device): EAC refused with "This game requires
+  iommu.passthrough=0 and intel_iommu=on at boot."** On an AMD machine. So EAC string-matches
+  the cmdline (same list as CachyOS's EAC options). Added intel_iommu=on to the EAC args and to
+  check.py's IOMMU check. Lesson: EAC checks cmdline words literally; keep CachyOS's list in sync.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

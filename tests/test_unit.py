@@ -71,6 +71,7 @@ class CmdLine(unittest.TestCase):
         self.assertIn("lockdown=integrity", a)
         self.assertIn("sysctl.kernel.kexec_load_disabled=1", a)
         self.assertIn("iommu.passthrough=0", a)
+        self.assertIn("intel_iommu=on", a)
         self.assertIn("rd.modules-load=overlay,nvme", a)
         lsm = next(x for x in a if x.startswith("lsm="))[4:].split(",")
         self.assertEqual(lsm[0], "lockdown")

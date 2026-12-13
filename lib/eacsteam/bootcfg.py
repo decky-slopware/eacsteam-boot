@@ -122,6 +122,7 @@ def parse_grubenv(data):
 # or are set by eacsteam below.
 DROP_PREFIXES = ("BOOT_IMAGE=", "initrd=", "lockdown=", "lsm=", "security=", "module.sig_enforce=",
                  "sysctl.kernel.kexec_load_disabled=", "kexec_load_disabled=", "iommu.passthrough=",
+                 "intel_iommu=",
                  "rd.modules-load=", "rd.modules_load=", "eacsteam.")
 DROP_EXACT = {"iommu=pt", "iommu=off", "amd_iommu=off", "amd_iommu=pt", "intel_iommu=off",
               "iommu=soft", "nokaslr"}
@@ -157,6 +158,9 @@ def eac_args(valve_args, lsm, early_modules, extra=""):
         "sysctl.kernel.kexec_load_disabled=1",
         "lsm=" + ",".join(lsms),
         "iommu.passthrough=0",
+        # EAC checks for this literally, even on AMD ("This game requires iommu.passthrough=0
+        # and intel_iommu=on at boot."). AMD kernels ignore it.
+        "intel_iommu=on",
     ]
     if early_modules:
         req.append("rd.modules-load=" + ",".join(early_modules))

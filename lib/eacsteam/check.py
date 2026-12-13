@@ -249,6 +249,10 @@ def check_iommu(r):
     note = f" (chassis type {chassis}{', counted as handheld' if hh else ''})"
     if forced:
         return r.add("iommu", req, FAIL, f"passthrough forced on the command line: {' '.join(forced)}")
+    missing = [a for a in ("iommu.passthrough=0", "intel_iommu=on") if a not in _cmdline()]
+    if missing:
+        # EAC refuses to start the game without both, AMD included
+        return r.add("iommu", req, FAIL, f"missing on the command line (EAC asks for them): {' '.join(missing)}")
     if not iommus:
         if hh:
             return r.add("iommu", req, PASS, "no IOMMU active, but handhelds are exempt" + note)
