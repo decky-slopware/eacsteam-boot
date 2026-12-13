@@ -74,7 +74,8 @@ def request_enroll(cert_path, actions):
         raise Error("the MOK password must be 1 to 256 characters")
     if pw is None:
         print("Choose a one-time password. You'll type it once in the blue MokManager screen\n"
-              "on the next boot (use something short you can type with the Ally's keyboard or a USB keyboard).")
+              "on the next boot. That screen has no on-screen keyboard: plug in a USB(-C) keyboard\n"
+              "before rebooting, and pick something short (letters/digits).")
     while pw is None:
         pw = getpass.getpass("One-time password: ")
         if not 1 <= len(pw) <= 256:

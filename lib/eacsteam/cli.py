@@ -572,7 +572,8 @@ def boot_next_ours(acts):
 
 
 MOK_HOWTO = """
-Next: reboot. A blue "Shim UEFI key management" screen appears once.
+Next: plug in a USB(-C) keyboard (the blue screen has no on-screen keyboard), then reboot.
+A blue "Shim UEFI key management" screen appears once.
   * Press a key within 10 seconds, choose "Enroll MOK", "Continue", "Yes".
   * Type the password you just set, then choose "Reboot".
 Back in SteamOS, run `sudo eacsteam setup --apply` again.
