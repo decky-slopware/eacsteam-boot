@@ -1,6 +1,6 @@
 # eacsteam — notes for Claude sessions
 
-Read `docs/dev-notes.md` first: it holds the hard-won facts (pinned hashes, kernel configs,
+Read `docs/dev-notes.md` first, starting with "Current status / handoff": it holds the hard-won facts (pinned hashes, kernel configs,
 SteamOS layout, EGL details, verified/unverified items, progress log). Keep it updated
 as you work: context compaction loses most details, and the repo is the only memory.
 
@@ -30,6 +30,11 @@ lib/eacsteam/: common, efi, steamos (slots + Valve grub.cfg), artifacts (pinned 
 (add-on cpio), bootcfg (grub stub/menu, cmdlines), sync, mounts (EAC-boot overlays), secureboot,
 mok, check, install (etc/ESP/boot entry, manifest), epic, selfupdate, cli. decky/: plugin.
 units/: systemd templates. tests/: unit, mount (root), vm/run.py (QEMU SB boot test).
+
+## Working with the device
+The maintainer tests on a real ROG Ally X over SSH and pastes output. Never assume a device fact:
+mark it UNKNOWN in dev-notes until seen. Facts seen on the device go into the progress log.
+Keep personal details (names, real partition UUIDs, serials) out of the repo.
 
 ## Testing
 `python3 -m unittest discover -s tests` · `python3 tests/vm/run.py --seed <dir with cached pkgs>`

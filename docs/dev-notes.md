@@ -2,6 +2,46 @@
 
 Durable facts gathered while building eacsteam. Update this file when you learn something.
 
+## Current status / handoff (2026-12-13) — read this first
+
+Where things stand on the maintainer's ROG Ally X (stock SteamOS 3.x, image A, read-only on):
+- Installed with factory Secure Boot keys (SB_KEYS=auto -> factory) + Universal Blue MOK
+  (enrolled via eacsteam's own MokNew/MokAuth, no mokutil on SteamOS). Secure Boot ON.
+- EAC entry (Boot0001, appended last) boots Bazzite 7.2.9-ogc3.1.fc44 from the ESP:
+  `eacsteam check` = 12/12 (shim approved by Microsoft Corporation UEFI CA 2011 in PCR 7).
+- Game Mode works on the EAC entry: graphical.target ~8 s into userspace, gamepad (InputPlumber
+  deck-uhid), steamos-manager, zram, TDP (SimpleDeckyTDP capped at 30 W via asus-armoury).
+- EAC service installed via Epic's standalone setup (sysext image in /var/lib/extensions,
+  socket active, user 1000 authorized). Epic Games Launcher installed; Fortnite downloading.
+- Decky plugin installed from the zip (scripts/package-decky.sh works on-device without pnpm).
+
+Waiting on the device (next things to learn):
+1. Does Fortnite actually pass EAC (lobby vs error / "system not supported")? If it fails
+   despite 12/12, first suspects: no `root=` on the cmdline (CachyOS lists it), something EAC
+   checks beyond Epic's published list. Logs: ~/.cache/com.epicgames.easyanticheat/service.log,
+   `journalctl -u easyanticheat_eos`.
+2. Cold boot with SB on: BootOrder tries stock SteamOS first (fails SB verification). Does the
+   ASUS firmware fall through to Boot0001 or stop? If it stops, needs a maintainer decision about
+   the "never first in BootOrder" rule while SB is on (factory mode). Same question decides
+   whether the post-MokManager reboot of the one-pass setup lands in EAC by itself.
+3. Does BootNext survive `systemctl reboot --firmware-setup` on this firmware?
+4. EGL sign-in remembered in Game Mode now (KWallet D-Bus activation file + egl.sh)? Not yet
+   re-tested after that change. Wallet password is believed to be empty (SteamOS default).
+5. After the next SteamOS update: /var/lib/extensions/easyanticheat_eos.raw still there? EAC
+   socket still up? eacsteam menu re-synced for the new slot?
+
+Planned next work:
+- Valve-kernel Secure Boot entry (factory -> owner keys) — see the TODO bullet in the progress
+  log: no --firmware-builtin on ASUS, restore dbxDefault, keep owner key out of the EAC chain.
+- Drop the remaining --via-launcher/polkit-window path once the standalone route is proven.
+- The one-pass setup (85b06c2+) hasn't been run end to end on a device yet (the device was set
+  up step by step with the older wizard).
+
+How device testing works in this project: the maintainer runs commands over SSH on the Ally and
+pastes the output; Claude works in a cloud container with the repo, runs unit tests (and the
+QEMU VM test when relevant), commits and pushes to master, the maintainer `git pull`s on the
+device (~/eacsteam-boot) and re-runs `sudo bin/eacsteam install --apply` / `sync` as needed.
+
 ## EAC Linux v2 requirements (as Epic/Bazzite check them)
 - Kernel + modules signed by a well-known key; every enrolled MOK must be well-known;
   custom owner keys go in **db**, not MOK.
@@ -87,8 +127,10 @@ efi-A/B 64M vfat (booted one rw at /efi, automount), rootfs-A/B btrfs ro, var-A/
 - Scheme handler x-scheme-handler/com.epicgames.launcher; data dir com.epicgames.eglv2.
 - Installs EAC via pkexec (zenity fallback); bundled GE-Proton11-14 pin; self-updates
   in place (needs TMPDIR on the same fs); reads SB EFI vars itself.
-- EAC service reportedly `easyanticheat_eos`; writes /usr/local/bin and
-  /usr/lib/systemd/system (error 4 if they aren't writable) → our writable overlays.
+- EAC service is `easyanticheat_eos` (socket-activated). OUTDATED assumption: that it writes
+  /usr/local/bin and /usr/lib/systemd/system directly. On SteamOS Epic's setup builds a sysext
+  image instead (see "EAC standalone service" in the progress log); writable overlays are off.
+- Sign-in tokens live in the Secret Service (keyring crate) → KWallet must run in Game Mode.
 
 ## Unverified / open
 - Does `sbctl enroll-keys --partial db --microsoft` include the MS certs? (check with `--export esl`)
@@ -312,6 +354,8 @@ Global: --json (for the Decky backend), -q. Write commands are dry runs unless -
   file quarantined, SteamOS file stays visible), modules overlay shows vendor + Valve trees, ro.
 
 ## Easy Anti-Cheat install (lib/eacsteam/eac.py) — maintainer asked for it built in, not a pointer
+- CURRENT (2026-12-13): default is Epic's standalone setup (`eac install`); the polkit-window
+  route below is `eac install --via-launcher` (legacy, kept until standalone is proven).
 - EGL binary strings: `child_launch::anti_cheat_bootstrapper`, `EasyAntiCheatSettings.json`,
   `Launch.AntiCheatBootstrapper`, `Launch.ElevationDeclined`, "with pkexec" → EAC installs at first
   game launch via pkexec. Game Mode has no polkit agent; deck often has no password.
