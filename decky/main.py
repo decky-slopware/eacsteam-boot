@@ -38,6 +38,9 @@ ACTIONS = {
     "self-update": ["self-update"],
     "self-update-master": ["self-update", "--channel", "master"],
     "self-rollback": ["self-update", "--rollback"],
+    "default-eac": ["default", "eac"],
+    "default-sb": ["default", "sb"],
+    "default-stock": ["default", "stock"],
 }
 KERNEL_OPS = ("add", "remove", "select")
 KID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
@@ -194,11 +197,6 @@ class Plugin:
             return {"ok": False, "output": "bad request"}
         extra = {"reboot": ["--reboot"], "bios": ["--firmware-setup"], "later": []}[how]
         return text(await run("boot", target, *extra))
-
-    async def set_default(self, entry: str):
-        if entry not in ("eac", "sb"):
-            return {"ok": False, "output": "unknown entry"}
-        return text(await run("default", entry))
 
     async def switch_desktop(self):
         return text(await run("switch-to-desktop"))

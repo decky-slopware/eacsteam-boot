@@ -514,3 +514,32 @@ class SteamDeckGuard(unittest.TestCase):
         dmi["/sys/class/dmi/id/sys_vendor"] = "ASUSTeK COMPUTER INC.\n"
         with mock.patch.object(common, "read_text", side_effect=lambda p, d=None: dmi.get(p, d)):
             self.assertIsNone(common.steam_deck())
+
+
+class FirmwareDefault(unittest.TestCase):
+    """Boot order on the Ally X: 0000 SteamOS, 0005 UEFI fallback, 0001 eacsteam, 0002 Windows."""
+
+    def order_after(self, target, order):
+        from unittest import mock
+        calls = []
+        entries = [{"num": 0, "path": "\\EFI\\steamos\\steamcl.efi"}, {"num": 1, "path": "\\EFI\\eacsteam\\shimx64.efi"},
+                   {"num": 2, "path": ""}, {"num": 5, "path": "\\EFI\\BOOT\\BOOTX64.EFI"}]
+
+        class Acts:
+            apply = True
+
+            def cmd(self, c, d=None):
+                calls.append(c)
+        with mock.patch.object(install.efi, "boot_order", return_value=order), \
+                mock.patch.object(install.efi, "boot_entries", return_value=entries), \
+                mock.patch.object(install, "our_entries", return_value=[entries[1]]):
+            install.set_firmware_default(Acts(), target)
+            current = install.firmware_default()
+        return (calls[0][-1] if calls else None), current
+
+    def test_make_eac_default_and_back(self):
+        self.assertEqual(self.order_after("eacsteam", [0, 5, 1, 2])[0], "0001,0000,0005,0002")
+        self.assertEqual(self.order_after("stock", [1, 0, 5, 2])[0], "0000,0005,0002,0001")
+        new, cur = self.order_after("stock", [0, 5, 2, 1])
+        self.assertIsNone(new, "already right: nothing written")
+        self.assertEqual(cur, "stock")

@@ -13,7 +13,9 @@ tool (`bin/eacsteam`, `lib/eacsteam/`) + systemd units + (later) a Decky plugin.
 - Anything writing ESP / EFI vars / SB or MOK state / firmware: print exactly what it
   will do and stop for confirmation. Dry-run by default (`--apply` to execute).
 - Back up the ESP before the first write. Never touch Valve's boot files.
-- Firmware entry is appended to BootOrder, never first, never default.
+- Firmware entry is appended to BootOrder. It only becomes first when the user explicitly
+  picks it as the default (`eacsteam default eac|sb --apply`, plugin "Starts by default");
+  nothing else ever reorders BootOrder, and `default stock` puts it back last.
 - Must work with SteamOS read-only ON (no `steamos-readonly disable`).
 - Must survive / self-heal across SteamOS A/B updates and across eacsteam's own updates
   (no re-enrolling). /etc files are listed in `/etc/atomic-update.conf.d/eacsteam.conf`.

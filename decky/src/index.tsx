@@ -53,6 +53,7 @@ interface Status {
   last_check: { time: number; results: CheckRow[] } | null;
   steam_deck: string | null;
   boot_update_needed: boolean;
+  firmware_default: "eac" | "sb" | "stock" | "other" | null;
   esp_free_mib: number | null;
   next: Next;
 }
@@ -68,7 +69,6 @@ const epicStatus = callable<[], JsonResult<EpicStatus>>("epic_status");
 const kernelsAvailable = callable<[], JsonResult<{ pinned: { id: string; title?: string }[] }>>("kernels_available");
 const updateCheck = callable<[channel: string], JsonResult<{ installed: string; version: string; update_available: boolean }>>("update_check");
 const bootTo = callable<[target: string, how: string], TextResult>("boot");
-const setDefault = callable<[entry: string], TextResult>("set_default");
 const switchDesktop = callable<[], TextResult>("switch_desktop");
 const plan = callable<[action: string, arg: string], TextResult>("plan");
 const start = callable<[action: string, arg: string, mokPassword: string, title: string], { ok: boolean; id?: string; output?: string }>("start");
@@ -435,16 +435,34 @@ function Content() {
       )}
 
       {installed && (
-        <PanelSection title="Restart into">
+        <PanelSection title="Boot">
+          <PanelSectionRow>
+            <DropdownItem label="Starts by default"
+              description={st?.firmware_default === "stock" && st?.secure_boot && !entries.includes("sb")
+                ? "Stock SteamOS can't start with Secure Boot on, so the Ally skips to the next entry"
+                : undefined}
+              rgOptions={[
+                { data: "eac", label: "SteamOS EAC" },
+                ...(entries.includes("sb") ? [{ data: "sb", label: "SteamOS, Valve kernel" }] : []),
+                { data: "stock", label: "Stock SteamOS" },
+                ...(st?.firmware_default === "other" ? [{ data: "other", label: "Something else" }] : []),
+              ]}
+              selectedOption={st?.firmware_default ?? "stock"}
+              onChange={async (o) => {
+                if (o.data === "other" || o.data === st?.firmware_default) return;
+                await runAction(`default-${o.data}`, `Start ${o.label} by default`);
+                refresh();
+              }} />
+          </PanelSectionRow>
           <PanelSectionRow>
             <ButtonItem layout="below" disabled={st?.booted === "eac"} onClick={() => restartInto("eac", "Restart into SteamOS EAC")}>
-              SteamOS EAC
+              Restart into SteamOS EAC
             </ButtonItem>
           </PanelSectionRow>
           {entries.includes("sb") && (
             <PanelSectionRow>
               <ButtonItem layout="below" disabled={st?.booted === "sb"} onClick={() => restartInto("sb", "Restart into SteamOS (Valve kernel)")}>
-                SteamOS, Valve kernel
+                Restart into SteamOS, Valve kernel
               </ButtonItem>
             </PanelSectionRow>
           )}
@@ -452,11 +470,11 @@ function Content() {
             {st?.secure_boot && !entries.includes("sb") ? (
               <ButtonItem layout="below" description="Needs Secure Boot off; switch it in the BIOS"
                 onClick={async () => { const r = await bootTo("eac", "bios"); if (!r.ok) showText("Can't restart", r.output); }}>
-                Stock SteamOS (via BIOS)
+                Restart into stock SteamOS (via BIOS)
               </ButtonItem>
             ) : (
               <ButtonItem layout="below" disabled={!!st?.secure_boot} onClick={() => restartInto("stock", "Restart into stock SteamOS")}>
-                Stock SteamOS
+                Restart into stock SteamOS
               </ButtonItem>
             )}
           </PanelSectionRow>
@@ -512,14 +530,6 @@ function Content() {
                   </ButtonItem>
                 </PanelSectionRow>
               ))}
-              {entries.includes("sb") && (
-                <PanelSectionRow>
-                  <DropdownItem label="Default in eacsteam's menu"
-                    rgOptions={[{ data: "eac", label: "SteamOS EAC" }, { data: "sb", label: "SteamOS, Valve kernel" }]}
-                    selectedOption={entries[0] === "sb" ? "sb" : "eac"}
-                    onChange={async (o) => { const r = await setDefault(o.data); if (!r.ok) showText("Couldn't change it", r.output); refresh(); }} />
-                </PanelSectionRow>
-              )}
               {n?.key_mode === "factory" && (
                 <PanelSectionRow>
                   <ButtonItem layout="below"

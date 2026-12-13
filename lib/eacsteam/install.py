@@ -421,6 +421,45 @@ def install_boot_entry(actions, esp, assume_yes):
     return num
 
 
+def _valve_entries(ours):
+    return [e["num"] for e in efi.boot_entries() if "\\efi\\steamos\\" in e["path"].lower() and e["num"] not in ours]
+
+
+def firmware_default():
+    """'eacsteam', 'stock' or 'other': whose entry is first in BootOrder."""
+    order = efi.boot_order()
+    if not order:
+        return "other"
+    ours = [e["num"] for e in our_entries()]
+    if order[0] in ours:
+        return "eacsteam"
+    return "stock" if order[0] in _valve_entries(ours) else "other"
+
+
+def set_firmware_default(actions, target):
+    """target 'eacsteam': our entry first. 'stock': SteamOS's entries first, ours last again.
+    Only ever on an explicit request; nothing else reorders BootOrder."""
+    order = efi.boot_order()
+    ours = [e["num"] for e in our_entries()]
+    if not ours:
+        raise Error("eacsteam's firmware entry is missing (`sudo eacsteam repair --apply`)")
+    num = ours[0]
+    rest = [n for n in order if n != num]
+    if target == "eacsteam":
+        new = [num] + rest
+        what = f"make Boot{num:04X} (SteamOS EAC) the first entry of BootOrder"
+    else:
+        valve = [n for n in rest if n in _valve_entries(ours)]
+        if not valve:
+            raise Error("SteamOS's own firmware entry wasn't found in BootOrder")
+        new = valve + [n for n in rest if n not in valve] + [num]
+        what = "put SteamOS's own entry first again and eacsteam's last"
+    if new == order:
+        log("BootOrder already starts the right way")
+        return
+    actions.cmd(["efibootmgr", "--bootorder", ",".join(f"{n:04X}" for n in new)], what)
+
+
 def _append(actions, num, assume_yes):
     order = efi.boot_order()
     if num in order:

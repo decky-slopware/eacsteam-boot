@@ -60,6 +60,9 @@ def gather_status():
         "last_check": st.get("last_check"),
         "steam_deck": steam_deck(),
         "boot_files_version": st.get("boot_files_version"),
+        "firmware_default": _safe(lambda: {"eacsteam": cfg["DEFAULT_ENTRY"]}.get(install.firmware_default(),
+                                                                                 install.firmware_default()))
+                            if entries else None,
         "boot_update_needed": bool(esp and os.path.isdir(install.esp_dir(esp)) and entries
                                    and st.get("boot_files_version") != __version__),
     }
@@ -477,11 +480,31 @@ def cmd_boot(args):
 
 
 def cmd_default(args):
-    """Which entry eacsteam's own menu picks by default."""
+    """What the device starts on power-on: eac, sb (eacsteam's entry first in BootOrder, and
+    that entry picked in eacsteam's menu) or stock (SteamOS's own entry first again)."""
     require_root()
-    save_config_value("DEFAULT_ENTRY", args.entry)
+    acts = Actions(args.apply)
+    target = args.entry
     with lock():
-        sync.sync()
+        if target in ("eac", "sb"):
+            ids = (load_state().get("last_sync") or {}).get("entries", [])
+            if target not in ids:
+                raise Error(f"the boot menu has no '{target}' entry (have: {', '.join(ids) or 'none'})"
+                            + ("; the Valve-kernel entry needs your own keys" if target == "sb" else ""))
+            label = {"eac": "SteamOS EAC", "sb": "SteamOS with Valve's kernel"}[target]
+            if load_config()["DEFAULT_ENTRY"] != target:
+                def menu():
+                    save_config_value("DEFAULT_ENTRY", target)
+                    sync.sync()
+                acts.do(f"make '{label}' the default in eacsteam's menu", menu)
+            install.set_firmware_default(acts, "eacsteam")
+        else:
+            install.set_firmware_default(acts, "stock")
+            if efi.secure_boot_state()["secure_boot"]:
+                warn("Secure Boot is on, and SteamOS's own loader isn't signed: on power-on the firmware "
+                     "skips it and starts the next entry until Secure Boot is turned off")
+    if not args.apply:
+        print("\nThat was a dry run. Run again with --apply to do it.")
 
 
 # --- Secure Boot / MOK ------------------------------------------------------------------------
@@ -857,8 +880,8 @@ def build_parser():
     sp.add_argument("--firmware-setup", action="store_true", help="reboot into the BIOS (it then boots the target)")
     sp.add_argument("--force", action="store_true")
     add("switch-to-desktop", cmd_switch_desktop, "Game Mode -> Desktop Mode")
-    sp = add("default", cmd_default, "default entry of eacsteam's menu")
-    sp.add_argument("entry")
+    sp = add("default", cmd_default, "what starts on power-on (eac, sb or stock)", apply=True)
+    sp.add_argument("entry", choices=["eac", "sb", "stock"])
     sp = add("sb", cmd_sb, "Secure Boot keys and MOK", apply=True)
     sp.add_argument("action", choices=["status", "backup", "use-own-keys", "create-keys", "enroll", "mok-enroll", "mok-cancel"])
     sp.add_argument("--with-cachyos-ca", action="store_true")

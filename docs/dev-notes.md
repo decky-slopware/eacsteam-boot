@@ -324,6 +324,10 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - Device state at release: EAC entry cmdline still lacks intel_iommu=on / module.sig_enforce=1
   (menu not re-synced since); device checkout needs `git fetch && git reset --hard origin/master`
   (history was rewritten for authorship). /tmp smoke test of status/eac/epic as deck: OK.
+- Default boot (maintainer: opt-in allowed): `default eac|sb|stock` (dry run, --apply) moves
+  eacsteam's entry first in BootOrder (+ eacsteam menu default) or puts SteamOS's \EFI\steamos\
+  entries first and ours last. status.firmware_default. Device BootOrder seen 2026-12-13:
+  0000 SteamOS, 0005 UEFI OS (\EFI\BOOT\BOOTX64.EFI), 0001 eacsteam, 0002 Windows.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

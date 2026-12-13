@@ -46,7 +46,9 @@ firmware ──► SteamOS (stock entry, untouched)
   if they go missing anyway.
 * **Never touches Valve's files.** steamcl, efi-A/B, the root filesystems and SteamOS's boot
   entry stay as they are. eacsteam adds one folder on the ESP (`EFI/eacsteam/`) and one firmware
-  boot entry, placed *last* in the boot order.
+  boot entry, placed *last* in the boot order. It moves to the front only if you make it the
+  default (`sudo eacsteam default eac --apply`, or "Starts by default" in the plugin);
+  `default stock` puts SteamOS first again.
 * **Optional: your own Secure Boot keys.** With the factory keys, stock SteamOS needs Secure Boot
   off. With your own keys, eacsteam signs a copy of Valve's kernel after every SteamOS update and
   adds a "SteamOS, Valve kernel" entry, so you switch from the menu or the plugin with Secure Boot
@@ -121,6 +123,7 @@ eacsteam check                         # Epic's EAC requirements, one by one
 sudo eacsteam boot eac --reboot        # boot the EAC entry once
 sudo eacsteam boot sb --reboot         # Valve kernel with Secure Boot, once
 sudo eacsteam boot stock --reboot      # stock SteamOS (only with Secure Boot off)
+sudo eacsteam default eac --apply      # start SteamOS EAC on power-on (default stock: undo)
 eacsteam kernels list
 sudo eacsteam kernels add cachyos-eac-7.3.7-3 --apply
 sudo eacsteam kernels select cachyos-eac-7.3.7-3 --apply
