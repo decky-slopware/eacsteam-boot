@@ -123,7 +123,8 @@ sudo eacsteam eac install --apply      # on the EAC entry: gets Easy Anti-Cheat 
 a polkit rule that expires by itself. It then starts Fortnite through the launcher, whose
 anti-cheat bootstrapper installs EAC. As soon as EAC's service appears, eacsteam closes the
 window, enables and starts the service, and keeps it enabled across SteamOS updates. You only
-sign in to Epic and install Fortnite yourself. The plugin also adds the launcher and Fortnite
+sign in to Epic and install Fortnite yourself. Sign in once from **Desktop Mode**: the launcher
+signs in through a web browser, which Game Mode doesn't have. It remembers you afterwards. The plugin also adds the launcher and Fortnite
 to your Steam library.
 
 ## Updating eacsteam

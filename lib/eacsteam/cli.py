@@ -615,7 +615,9 @@ EPIC_NEXT = """
 Next:
   1. Add the launcher and Fortnite to Steam: Decky plugin > "Add launcher and Fortnite to Steam"
      (apps started from a terminal don't show up in Game Mode).
-  2. Start the Epic Games Launcher from Steam, sign in, and install Fortnite.
+  2. Sign in once from Desktop Mode (the launcher signs in through a web browser, which Game
+     Mode doesn't have): Steam > Power > Switch to Desktop, start "Epic Games Launcher", sign in.
+     It remembers you. Then install Fortnite (there or from Game Mode via Steam).
   3. When Fortnite is installed: Decky plugin > "Install Easy Anti-Cheat", or
          sudo eacsteam eac install --apply
      then start Fortnite from Steam within 15 minutes. Its first start installs Easy Anti-Cheat
