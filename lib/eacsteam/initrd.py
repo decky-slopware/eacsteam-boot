@@ -11,12 +11,13 @@ usr/lib/modules/<kver>/, a directory SteamOS's initramfs doesn't have.
 Modules are copied byte for byte: their signatures stay valid.
 """
 
+import gzip
 import os
 import shutil
 import stat
 import tempfile
 
-from .common import STATE, Error, atomic_write, log, run, warn
+from .common import STATE, Error, atomic_write, have, log, run, warn
 
 
 def _deps(modroot, kver):
@@ -80,6 +81,7 @@ def build(kernel_dir, kver, names, out_path):
         for p in paths:
             os.makedirs(os.path.join(sub, os.path.dirname(p)), exist_ok=True)
             shutil.copyfile(os.path.join(base, p), os.path.join(sub, p))
+        _decompress_modules(sub)
         for idx in ("modules.builtin", "modules.builtin.modinfo", "modules.order"):
             if os.path.exists(os.path.join(base, idx)):
                 shutil.copyfile(os.path.join(base, idx), os.path.join(sub, idx))
@@ -93,6 +95,28 @@ def build(kernel_dir, kver, names, out_path):
     return {"modules": [os.path.basename(p) for p in paths], "builtin": built, "missing": missing}
 
 
+def _decompress_modules(tree):
+    """Store modules uncompressed in the add-on, so loading them doesn't depend on
+    the initramfs's module loader supporting zstd/xz (the signature is inside the
+    uncompressed module either way; depmod re-indexes the new names)."""
+    for dirpath, _, files in os.walk(tree):
+        for f in files:
+            p = os.path.join(dirpath, f)
+            dst = p.rsplit(".", 1)[0]
+            if f.endswith(".ko.gz"):
+                with gzip.open(p, "rb") as src, open(dst, "wb") as out:
+                    shutil.copyfileobj(src, out)
+            elif f.endswith(".ko.zst") and have("zstd"):
+                run(["zstd", "-d", "-q", "-f", p, "-o", dst])
+            elif f.endswith(".ko.xz") and have("xz"):
+                run(["sh", "-c", 'xz -d -c "$1" > "$2"', "sh", p, dst])
+            else:
+                if f.endswith((".ko.zst", ".ko.xz")):
+                    warn(f"{f} stays compressed (no {'zstd' if f.endswith('zst') else 'xz'} tool)")
+                continue
+            os.unlink(p)
+
+
 def newc_archive(root):
     """A deterministic 'newc' cpio of everything under root (uid/gid 0, mtime 0)."""
     entries = []
@@ -101,6 +125,10 @@ def newc_archive(root):
         rel = os.path.relpath(dirpath, root)
         if rel != ".":
             entries.append(rel)
+        for d in list(dirnames):  # symlinks to directories are entries, not walked
+            if os.path.islink(os.path.join(dirpath, d)):
+                entries.append(os.path.normpath(os.path.join(rel, d)))
+                dirnames.remove(d)
         for fn in sorted(filenames):
             entries.append(os.path.normpath(os.path.join(rel, fn)))
     # Parent directories first, so the kernel can create every file.
@@ -112,9 +140,11 @@ def newc_archive(root):
         if stat.S_ISDIR(st.st_mode):
             mode, data = 0o040755, b""
         elif stat.S_ISREG(st.st_mode):
-            mode = 0o100644
+            mode = 0o100755 if st.st_mode & 0o111 else 0o100644
             with open(full, "rb") as f:
                 data = f.read()
+        elif stat.S_ISLNK(st.st_mode):
+            mode, data = 0o120777, os.readlink(full).encode()
         else:
             raise Error(f"unexpected file type in initrd add-on: {rel}")
         out += _header(rel, mode, len(data), ino) + data

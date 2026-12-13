@@ -207,6 +207,8 @@ def cmd_repair(args):
     with lock():
         esp = esp_path()
         install.install_etc(acts, esp)
+        if args.etc_only:
+            return
         home_uuid, state_rel = sync.home_location()
         if install.load_manifest().get("esp_files"):
             install.install_esp(acts, esp, home_uuid, state_rel, args.yes)
@@ -515,7 +517,8 @@ def build_parser():
     sp.add_argument("--online", action="store_true", help="also look for newer kernels")
     sp.add_argument("--allow-unpinned", action="store_true")
     add("install", cmd_install, "install files, units and boot entry", apply=True)
-    add("repair", cmd_repair, "put back anything missing", apply=True)
+    sp = add("repair", cmd_repair, "put back anything missing", apply=True)
+    sp.add_argument("--etc-only", action="store_true", help="only units and the keep list (never the ESP)")
     sp = add("uninstall", cmd_uninstall, "remove everything eacsteam installed", apply=True)
     sp.add_argument("--purge", action="store_true", help="also delete downloaded kernels and code")
     sp = add("sync", cmd_sync, "regenerate the boot menu for the current SteamOS image")

@@ -113,3 +113,23 @@ Global: --json (for the Decky backend), -q. Write commands are dry runs unless -
   `search --fs-uuid` + `configfile` of the menu on ext4 /home → menu shows. Works.
 - Bug the VM test caught: grub does NOT expand variables inside single quotes, so device paths
   must be double-quoted (`bootcfg.dev_path`). Also: `sgdisk -q` silently writes no table here.
+- **VM results (2026-12-13, TCG, OVMF 4M secboot, Fedora shim 16.1-7 / grub 2.12-81.fc45): 5/5 PASS**
+  eac-bazzite (MOK) · eac-cachyos (db CA) · sb-owner (owner-signed Valve-kernel copy, only owner
+  cert in db) · neg-no-mok (refused → SB enforced) · sb-off (all boot). Verified in-guest:
+  lockdown=[integrity], bpf in LSM list, kexec_load_disabled=1, iommu=pt dropped, TPM event log,
+  add-on modules load (overlay). Shim accepts kernels carrying two signatures (vendor + owner).
+- Found via VM: busybox modprobe can't load .ko.zst under lockdown ("Key was rejected") because it
+  passes compressed bytes to init_module. The add-on now stores modules decompressed (initrd.py).
+  Real kmod decompresses itself, but this removes the dependency.
+- Fake initramfs needs /lib -> usr/lib (mkinitcpio has it); busybox `od -j` ignores the skip.
+
+## Decky plugin (decky/)
+- main.py: root backend, allowlisted actions; write actions = plan() (dry run shown in a modal)
+  then apply() with EACSTEAM_CONFIRMED=1 (+ EACSTEAM_MOK_PASSWORD from a password field).
+  On load: `repair --etc-only --apply` (never touches the ESP). Uses STATE/bin/eacsteam if
+  installed, else the copy bundled in the plugin dir (eacsteam/).
+- src/index.tsx: status, setup/continue, restart into EAC/SB/stock (one-shot), default entry,
+  kernel select/add, readiness check, EAC service status/start, repair/uninstall.
+- Build: `cd decky && pnpm install && pnpm run build` (tsc --noEmit clean).
+- TODO: package script (zip with dist/, main.py, plugin.json, package.json, eacsteam/ copy),
+  Epic launcher section + Steam shortcuts (SteamClient.Apps.AddShortcut), self-update.

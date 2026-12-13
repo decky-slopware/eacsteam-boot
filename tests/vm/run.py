@@ -51,7 +51,7 @@ SHIM_GUID = "605dab50-e046-4300-abb6-3dd810dd8b23"
 OWNER_GUID = "a7f3e3a2-6b1e-4c3d-9a63-0b4c4b4d0e11"
 UUID_ESP, UUID_EFIA, UUID_HOME = "1234ABCD", "5678ABCD", "8f2a6d1e-6b55-4f0c-9b1c-2a5e3c7d9e01"
 STATE_REL = "/.eacsteam"
-VALVE_ARGS = ["console=ttyS0,115200", "loglevel=4", "iommu=pt", "amd_iommu=off", "rd.systemd.gpt_auto=no"]
+VALVE_ARGS = ["console=ttyS0,115200", "panic=-1", "loglevel=4", "iommu=pt", "amd_iommu=off", "rd.systemd.gpt_auto=no"]
 BAZZITE = "bazzite-7.2.9-ogc3.1.fc44"
 CACHY = "cachyos-eac-7.3.7-3"
 
@@ -71,6 +71,7 @@ REFUSED = re.compile(r"(?i)verification failed|security violation|bad shim signa
 INIT = r"""#!/bin/busybox sh
 /bin/busybox --install -s /bin
 mkdir -p /proc /sys /dev /run
+[ -e /lib ] || ln -s usr/lib /lib   # as in mkinitcpio images
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
@@ -84,7 +85,7 @@ echo "EACTEST lockdown=$(cat /sys/kernel/security/lockdown 2>&1)"
 echo "EACTEST lsm=$(cat /sys/kernel/security/lsm 2>&1)"
 echo "EACTEST kexec=$(cat /proc/sys/kernel/kexec_load_disabled 2>&1)"
 f=$(ls /sys/firmware/efi/efivars/SecureBoot-* 2>/dev/null | head -1)
-echo "EACTEST secureboot=$( [ -n "$f" ] && od -An -tx1 -j4 -N1 "$f" | tr -d ' ' )"
+echo "EACTEST secureboot=$( [ -n "$f" ] && dd if="$f" bs=1 skip=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' ' )"
 [ -f /usr/lib/modules/$k/modules.dep ] && echo "EACTEST addon=yes" || echo "EACTEST addon=no"
 if grep -qw overlay /proc/filesystems || modprobe overlay; then
   grep -qw overlay /proc/filesystems && echo "EACTEST overlay=yes" || echo "EACTEST overlay=no"

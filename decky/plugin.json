@@ -1,0 +1,11 @@
+{
+  "name": "eacsteam",
+  "author": "eacsteam contributors",
+  "flags": ["root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["secure-boot", "anti-cheat", "boot"],
+    "description": "Pick the EAC (Secure Boot) or stock SteamOS boot entry, manage EAC kernels, check Easy Anti-Cheat readiness and set up the Epic Games Launcher.",
+    "image": ""
+  }
+}

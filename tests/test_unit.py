@@ -164,12 +164,18 @@ class Initrd(unittest.TestCase):
         tree = tempfile.mkdtemp(dir=_TMP)
         os.makedirs(os.path.join(tree, "usr/lib"))
         open(os.path.join(tree, "usr/lib/x"), "w").write("hi")
+        open(os.path.join(tree, "init"), "w").write("#!/bin/sh")
+        os.chmod(os.path.join(tree, "init"), 0o755)
+        os.symlink("usr/lib", os.path.join(tree, "lib"))
         a1 = initrd.newc_archive(tree)
         a2 = initrd.newc_archive(tree)
         self.assertEqual(a1, a2, "cpio must be deterministic")
         if subprocess.run(["which", "bsdtar"], capture_output=True).returncode == 0:
             p = subprocess.run(["bsdtar", "-tf", "-"], input=a1, capture_output=True)
             self.assertIn("usr/lib/x", p.stdout.decode())
+            p = subprocess.run(["bsdtar", "-tvf", "-"], input=a1, capture_output=True).stdout.decode()
+            self.assertRegex(p, r"-rwxr-xr-x .* init")
+            self.assertRegex(p, r"lrwxrwxrwx .* lib -> usr/lib")
 
 
 class Etc(unittest.TestCase):
