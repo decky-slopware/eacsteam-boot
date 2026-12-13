@@ -3,7 +3,7 @@
 [Unit]
 Description=eacsteam: finish boot (clear one-shot choice, self-check)
 RequiresMountsFor=@STATE@
-After=local-fs.target
+After=local-fs.target eacsteam-eac-boot.service
 
 [Service]
 Type=oneshot

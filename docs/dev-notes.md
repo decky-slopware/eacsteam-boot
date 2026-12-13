@@ -225,6 +225,18 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   are probably unnecessary → drop them once EAC is confirmed working. UNKNOWN: whether
   /var/lib/extensions survives SteamOS A/B updates (the user's inputplumber sysext lives there
   too — check after the next update; else add a boot-time `repair`).
+- Streamlined setup (maintainer's ask): one `setup --apply` = install + EGL + EAC standalone +
+  MOK request (state mok_queued) + BootNext=eac + offer `systemctl reboot --firmware-setup`
+  (SB still off) → user enables SB → EAC entry → MokManager → reboot. boot-done on the EAC
+  entry runs the checks itself (state last_check, setup_step=done when all pass). Desktop
+  Mode: sign in to EGL, install Fortnite + Steam shortcut. User D-Bus activation file
+  ~/.local/share/dbus-1/services/org.freedesktop.secrets.service (ksecretd/kwalletd6) so the
+  sign-in works in Game Mode even from EGL's own Steam shortcut (bypasses egl.sh).
+  UNKNOWN (device): (a) does ASUS firmware honour BootNext after a firmware-setup reboot;
+  (b) after MokManager's reboot (BootNext used up) with SB on, BootOrder tries stock first,
+  which fails verification: does the firmware fall through to Boot0001 or stop? Same question
+  for every cold boot with SB on in factory mode — affects daily use; may need a maintainer
+  decision on the "never first in BootOrder" rule while SB is on.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

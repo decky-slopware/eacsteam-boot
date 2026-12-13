@@ -61,8 +61,17 @@ That first run is a **dry run**: it only prints what it would do. When you're ha
 sudo ~/eacsteam-boot/bin/eacsteam setup --apply
 ```
 
-The wizard stops whenever you need to reboot or change something in the BIOS, and tells you
-exactly what to do. Run `setup --apply` again after each step and it resumes where it stopped.
+One run does everything that doesn't need a reboot: boot files and boot entry, the Epic Games
+Launcher, Easy Anti-Cheat's service, and the kernel vendor's key request (you choose a one-time
+password). Then it offers **one reboot, into the BIOS**:
+
+1. Turn **Secure Boot** on, save and exit. The Ally starts SteamOS EAC.
+2. A blue screen asks you to confirm the key (plug in a USB keyboard for the password).
+3. On SteamOS EAC, eacsteam checks Epic's requirements by itself (`eacsteam status` shows it).
+4. **Desktop Mode** → start Epic Games Launcher → sign in → install Fortnite and add it to Steam.
+5. Back to **Game Mode** and play.
+
+Running `setup --apply` again is always safe: it picks up wherever things are.
 
 ### Manual steps the wizard walks you through
 

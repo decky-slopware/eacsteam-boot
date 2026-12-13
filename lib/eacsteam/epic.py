@@ -64,6 +64,7 @@ def paths(user=None):
         "tmp": os.path.join(h, ".cache", "eacsteam-egl-tmp"),
         "desktop": os.path.join(h, ".local", "share", "applications", DESKTOP_NAME),
         "meta": os.path.join(h, ".local", "share", "eacsteam", "egl.json"),
+        "secrets_dbus": os.path.join(h, ".local", "share", "dbus-1", "services", "org.freedesktop.secrets.service"),
     }
 
 
@@ -162,6 +163,24 @@ exec "$APP" "$@"
 """
 
 
+SECRET_SERVICE_BINS = ("/usr/bin/ksecretd", "/usr/bin/kwalletd6", "/usr/bin/kwalletd5")
+
+
+def secrets_activation():
+    """A per-user D-Bus activation file for the Secret Service, so the launcher's sign-in
+    (kept there) can be read in Game Mode too, wherever it's started from (its own Steam
+    shortcut included). Plasma starts KWallet in Desktop Mode; there the name already has an
+    owner and this file is never used. None when no KWallet daemon is installed."""
+    exe = next((b for b in SECRET_SERVICE_BINS if os.path.exists(b)), None)
+    if not exe:
+        return None
+    return f"""# Written by eacsteam: start KWallet's Secret Service on demand (Game Mode has none).
+[D-BUS Service]
+Name=org.freedesktop.secrets
+Exec={exe}
+"""
+
+
 def desktop_entry(p):
     return f"""[Desktop Entry]
 Type=Application
@@ -194,6 +213,11 @@ def install(actions, update=False):
         _mkdirs(os.path.dirname(p["wrapper"]), u)
         atomic_write(p["wrapper"], wrapper_script(p), mode=0o755)
         _chown(p["wrapper"], u)
+        act = secrets_activation()
+        if act and not os.path.exists(p["secrets_dbus"]):
+            _mkdirs(os.path.dirname(p["secrets_dbus"]), u)
+            atomic_write(p["secrets_dbus"], act)
+            _chown(p["secrets_dbus"], u)
         _mkdirs(os.path.dirname(p["desktop"]), u)
         atomic_write(p["desktop"], desktop_entry(p))
         _chown(p["desktop"], u)
@@ -214,7 +238,9 @@ def install(actions, update=False):
 
 def uninstall(actions, keep_appimage=False):
     p = paths()
-    for key in ("desktop", "wrapper", "meta") + (() if keep_appimage else ("appimage",)):
+    for key in ("desktop", "wrapper", "meta", "secrets_dbus") + (() if keep_appimage else ("appimage",)):
         if os.path.exists(p[key]):
+            if key == "secrets_dbus" and "Written by eacsteam" not in open(p[key]).read():
+                continue  # not ours
             actions.do(f"remove {p[key]}", os.unlink, p[key])
     log("Epic's game files and login (~/.config/com.epicgames.eglv2, ~/Games) are left alone")

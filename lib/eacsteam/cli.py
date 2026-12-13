@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 from . import __version__, artifacts, check, eac, efi, epic, install, mok, mounts, secureboot, selfupdate, steamos, sync
 from .common import (BOOT_LABEL, STATE, Actions, Error, confirm, esp_path, load_config, load_state, lock, log,
@@ -55,6 +56,7 @@ def gather_status():
         "mok_pending": mok.pending() if os.path.isdir(efi.EFIVARS) else False,
         "mok_enrolled": active_mok_enrolled(cfg, st),
         "setup_step": st.get("setup_step"),
+        "last_check": st.get("last_check"),
     }
 
 
@@ -303,6 +305,20 @@ def cmd_boot_done(args):
             sync.set_next("")
     except OSError as e:
         warn(f"couldn't clear the one-shot boot choice: {e}")
+    if mounts.booted_entry() == "eac":
+        # Finish the guided setup by itself on the first EAC boot (the user needn't
+        # re-run anything): record Epic's checks for `status` and the Decky plugin.
+        try:
+            res = check.run_checks()
+            st = load_state()
+            st["last_check"] = {"time": int(time.time()), "results": res}
+            if all(x["status"] == check.PASS for x in res):
+                if st.get("setup_step") != "done":
+                    log("setup finished: all of Epic's requirements pass on this boot")
+                st["setup_step"] = "done"
+            save_state(st)
+        except Exception as e:  # never fail the boot unit over this
+            warn(f"couldn't run the checks: {e}")
     try:
         problems = install.etc_problems(esp_path())
         if problems:
@@ -470,15 +486,20 @@ This adds a second way to start SteamOS: same system, same games and files, but 
 signed kernel with Secure Boot, so games using Easy Anti-Cheat's Linux v2 checks
 (Fortnite) can run. Your normal SteamOS entry stays exactly as it is.
 
-What happens (each step asks first; nothing is changed in a dry run):
-  1. download Fedora's signed boot loader and the kernel, verified by checksum
-  2. install them to /home and a small folder on the EFI partition, plus a boot entry
-  3. only with your own keys: create them (kept in /home/.eacsteam/sbctl)
-  4. ask the firmware to trust the kernel vendor's key (one screen after a reboot)
-  5. only with your own keys: enroll them (factory keys are cleared in the BIOS first)
-  6. turn Secure Boot on, reboot into "SteamOS EAC", and check everything
-  7. install the Epic Games Launcher and Easy Anti-Cheat's service (Epic's standalone setup)
+You run this once. It shows everything it will change, asks, then:
+  * downloads Fedora's signed boot loader and the kernel (verified by checksum) and installs
+    them to /home and a small folder on the EFI partition, plus a boot entry
+  * installs the Epic Games Launcher and Easy Anti-Cheat's service (Epic's standalone setup)
+  * asks the firmware to trust the kernel vendor's key: you pick a one-time password
+Then ONE reboot, into the BIOS: turn Secure Boot on, save. The Ally starts "SteamOS EAC";
+a blue screen asks you to confirm the key once (needs a USB keyboard for the password).
+After that: Desktop Mode, sign in to the Epic launcher, install Fortnite, play from Game Mode.
 """
+
+
+def _mok_cert(kid):
+    with open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), "rb") as f:
+        return f.read()
 
 
 def cmd_setup(args):
@@ -488,18 +509,17 @@ def cmd_setup(args):
     print(WIZARD)
     acts = Actions(args.apply)
     with lock():
-        st = load_state()
         cfg = load_config()
-
-        step("1-2. Install")
+        step("Boot files, kernel and boot entry")
         if not args.apply:
             do_install(acts, args.yes)
             print(setup_preview(cfg))
-            print("\nThat was a dry run of the install. Run `sudo eacsteam setup --apply` to do it.")
+            print("\nThat was a dry run. Run `sudo eacsteam setup --apply` to do it.")
             return
         do_install(acts, args.yes)
         st = load_state()
-        st["setup_step"] = "installed"
+        if st.get("setup_step") != "done":
+            st["setup_step"] = "installed"
         save_state(st)
 
         kid = sync.active_kernel_id(cfg, st)
@@ -507,90 +527,89 @@ def cmd_setup(args):
         sb = secureboot.status()
         mode = secureboot.key_mode(cfg, meta["trust"], sb)
 
+        step("Epic Games Launcher and Easy Anti-Cheat's service")
+        epic.install(acts)
+        eac.install_standalone(acts)
+
         if mode == "owner":
-            step("3. Your own Secure Boot keys")
+            # Advanced route (SB_KEYS=owner): own keys in db, needs Setup Mode once.
+            step("Your own Secure Boot keys")
             secureboot.create_keys(acts)
             sync.sync()  # adds the Secure Boot entry for the Valve kernel now that keys exist
+            if not (sb["owner_db_enrolled"] and not sb["setup_mode"]):
+                if not sb["setup_mode"]:
+                    print(SETUP_MODE_HOWTO)
+                    return
+                secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes)
         else:
-            step("3. Secure Boot keys: keeping the factory keys")
-            log("the firmware's db has Microsoft's UEFI CA, which signs Fedora's shim: no keys to create "
-                "or enroll (set SB_KEYS=owner in /home/.eacsteam/eacsteam.conf to use your own later)")
+            step("Secure Boot keys: keeping the factory keys")
+            log("the firmware's db has Microsoft's UEFI CA, which signs Fedora's shim: nothing to enroll")
 
+        mok_ok = True
         if meta["trust"] == "mok":
-            step("4. Trust the kernel vendor's key (MOK)")
-            cert = open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), "rb").read()
-            known = mok.is_enrolled(cert)
+            step("Trusting the kernel vendor's key (MOK)")
+            known = mok.is_enrolled(_mok_cert(kid))
             if known:
                 log("already trusted")
             elif mok.pending():
-                print(MOK_HOWTO)
-                return
-            elif known is None:
-                # Booted via Valve's loader: shim didn't run, so MokListRT doesn't
-                # exist. Decide on a boot through shim instead of re-queueing blindly.
-                print(MOK_VERIFY_HOWTO)
-                return
+                log("already queued: the blue screen appears on the next boot through SteamOS EAC")
+                mok_ok = False
+            elif known is None and st.get("mok_queued"):
+                # This boot didn't go through shim, so the list can't be read; the request
+                # was queued before and is gone, so the blue screen handled it.
+                log("queued earlier and confirmed on the blue screen (checked again on the EAC entry)")
             else:
                 mok.request_enroll(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), acts)
-                boot_next_ours(acts)
-                print(MOK_HOWTO)
-                return
+                st = load_state()
+                st["mok_queued"] = int(time.time())
+                save_state(st)
+                mok_ok = False
 
-        step("5. Enroll Secure Boot keys")
-        if mode == "factory":
-            log("skipped: factory keys")
-        elif sb["owner_db_enrolled"] and not sb["setup_mode"]:
-            log("your key is already in db")
-        elif not sb["setup_mode"]:
-            print(SETUP_MODE_HOWTO)
+        sb_on = efi.secure_boot_state()["secure_boot"]
+        if sb_on and mok_ok and mounts.booted_entry() == "eac":
+            step("Checking Epic's requirements on this boot")
+            res = check.run_checks()
+            print(check.format_results(res))
+            if all(x["status"] == check.PASS for x in res):
+                st = load_state()
+                st["setup_step"] = "done"
+                save_state(st)
+            print(FINISH)
             return
+
+        # One reboot left. Make it land in eacsteam's entry (BootNext), through the BIOS
+        # when Secure Boot still has to be turned on.
+        step("Next boot")
+        sync.set_next("eac")
+        boot_next_ours(acts)
+        if not sb_on:
+            print(REBOOT_BIOS_HOWTO.format(mok=MOK_STEP if not mok_ok else "", finish=FINISH))
+            if confirm("Reboot into the BIOS now?", args.yes):
+                run(["systemctl", "reboot", "--firmware-setup"])
         else:
-            secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes)
-
-        step("6. Secure Boot on")
-        if not efi.secure_boot_state()["secure_boot"]:
-            print(SB_ON_HOWTO_FACTORY if mode == "factory" else SB_ON_HOWTO)
-            return
-        if mounts.booted_entry() != "eac":
-            print("Everything is in place. Reboot into SteamOS EAC now with:\n"
-                  "    sudo eacsteam boot eac --reboot\n"
-                  "then run `eacsteam check` to confirm.")
-            return
-        res = check.run_checks()
-        print(check.format_results(res))
-        st["setup_step"] = "done"
-        save_state(st)
-        step("7. Epic Games Launcher and Easy Anti-Cheat")
-        epic.install(acts)
-        eac.install_standalone(acts)
-        print(EPIC_NEXT)
+            print(REBOOT_EAC_HOWTO.format(mok=MOK_STEP if not mok_ok else "", finish=FINISH))
+            if confirm("Reboot into SteamOS EAC now?", args.yes):
+                run(["systemctl", "reboot"])
 
 
 def setup_preview(cfg):
-    """What steps 3-7 will ask for, given this machine's current state (read-only)."""
+    """What the rest of `setup --apply` will do on this machine (read-only)."""
     sb = secureboot.status()
     kid = default_kernel()
     trust = artifacts.pins()["kernels"][kid]["trust"]
     mode = secureboot.key_mode(cfg, trust, sb)
-    lines = ["", "After the install, `setup --apply` continues with (each step asks first):"]
+    lines = ["", "Then `setup --apply` also:",
+             "  * installs the Epic Games Launcher (from epicgames.com) and Easy Anti-Cheat's service\n"
+             "    (Epic's standalone setup; on SteamOS a system extension in /var/lib/extensions)"]
     if mode == "factory":
-        lines.append("  3. Secure Boot keys: the factory keys stay (their Microsoft UEFI CA trusts Fedora's shim);\n"
-                     "     nothing is created or enrolled (SB_KEYS=owner switches to your own keys, also later)")
+        lines.append("  * keeps the factory Secure Boot keys (their Microsoft UEFI CA trusts Fedora's shim)")
     else:
-        lines.append("  3. create your own Secure Boot keys in /home/.eacsteam/sbctl (nothing enrolled yet)")
+        lines.append("  * creates your own Secure Boot keys and enrolls them (db, KEK, PK last; needs Setup Mode)")
     if trust == "mok":
-        lines.append(f"  4. queue the kernel vendor's key ({kid.split('-')[0]}) for MokManager: you pick a one-time\n"
-                     "     password, reboot, and confirm it on a blue screen once")
-    if mode == "factory":
-        lines.append("  5. skipped (factory keys)")
-    elif sb["setup_mode"]:
-        lines.append("  5. firmware is in Setup Mode: enroll your key + Microsoft's into db, then KEK, then PK last")
-    else:
-        lines.append("  5. firmware has its factory keys (not in Setup Mode): you'll be guided to clear them in\n"
-                     "     the BIOS first; 'Restore factory keys' undoes that at any time")
-    lines.append("  6. turn Secure Boot on in the BIOS" + (" (it's off now)" if not sb["secure_boot"] else "")
-                 + ", boot 'SteamOS EAC', run the checks")
-    lines.append("  7. install the Epic Games Launcher and Easy Anti-Cheat")
+        lines.append(f"  * queues the kernel vendor's key ({kid.split('-')[0]}) for the blue MokManager screen:\n"
+                     "    you pick a one-time password now and type it there once")
+    lines.append("  * sets the next boot to SteamOS EAC and offers to reboot "
+                 + ("into the BIOS, where you turn Secure Boot on" if not sb["secure_boot"] else "now"))
     return "\n".join(lines)
 
 
@@ -602,32 +621,34 @@ def boot_next_ours(acts):
                  f"boot eacsteam's entry once, so MokManager can show (Boot{ours[0]['num']:04X})")
 
 
-MOK_HOWTO = """
-Next: plug in a USB(-C) keyboard (the blue screen has no on-screen keyboard), then reboot.
-A blue "Shim UEFI key management" screen appears once.
-  * Press a key within 10 seconds, choose "Enroll MOK", "Continue", "Yes".
-  * Type the password you just set, then choose "Reboot".
-Back in SteamOS, run `sudo eacsteam setup --apply` again.
-(If you miss the screen nothing breaks: run `sudo eacsteam sb mok-enroll --apply` and reboot again.)
-"""
+MOK_STEP = """
+  * A blue "Shim UEFI key management" screen appears (USB keyboard plugged in): press a key
+    within 10 seconds, "Enroll MOK" > "Continue" > "Yes", type your one-time password, "Reboot".
+    If you miss it, nothing breaks: run `sudo eacsteam setup --apply` again."""
 
-MOK_VERIFY_HOWTO = """
-This boot started through Valve's loader, not shim, so the enrolled Machine Owner Keys can't
-be read from here (if you just confirmed the key on the blue screen, that's expected).
-Boot the eacsteam entry once (Secure Boot is still off, so this is safe) and run setup there:
-    sudo eacsteam boot eac --reboot
-    sudo eacsteam setup --apply        (after the reboot)
-If the key turns out not to be trusted there, setup simply asks for a new request.
-"""
+REBOOT_BIOS_HOWTO = """
+Last part: one reboot, into the BIOS.
+  * The BIOS opens by itself (if not: power off, hold Volume Down + Power).
+  * Security > Secure Boot > Secure Boot: Enabled. Save and exit (F10).
+  * It then starts SteamOS EAC.{mok}
+  * If the Ally shows a Secure Boot error or doesn't start after that: hold Volume Down + Power,
+    open the Boot Menu and pick "SteamOS EAC". (Stock SteamOS can't start with Secure Boot on;
+    turn Secure Boot off again whenever you want it back.)
+Once SteamOS EAC is up, eacsteam checks everything by itself. Then:
+""" + "{finish}"
 
-EPIC_NEXT = """
-Easy Anti-Cheat's service is installed (Epic's standalone install: every game, no launcher
-needed; it only runs while a protected game does). Next:
-  1. Add the launcher and Fortnite to Steam: Decky plugin > "Add launcher and Fortnite to Steam"
-     (apps started from a terminal don't show up in Game Mode).
-  2. Sign in once from Desktop Mode (the launcher signs in through a web browser, which Game
-     Mode doesn't have): Steam > Power > Switch to Desktop, start "Epic Games Launcher", sign in.
-  3. Install Fortnite, then play it from the EAC entry (`eacsteam check` should say 12/12).
+REBOOT_EAC_HOWTO = """
+Last part: reboot into SteamOS EAC.{mok}
+Once it's up, eacsteam checks everything by itself. Then:
+""" + "{finish}"
+
+FINISH = """
+  1. Steam > Power > Switch to Desktop. Start "Epic Games Launcher" (in the app menu), sign in
+     (it uses the web browser, which Game Mode doesn't have; it remembers you afterwards).
+  2. Install Fortnite there, and add it to Steam (the launcher's own option, or the Decky
+     plugin's "Add launcher and Fortnite to Steam").
+  3. Back to Game Mode and play Fortnite from your library, on SteamOS EAC.
+  `eacsteam status` / `eacsteam check` (or the Decky plugin) show whether everything passed.
 """
 
 SETUP_MODE_HOWTO = """
@@ -639,30 +660,6 @@ Next: clear the factory Secure Boot keys so yours can be enrolled.
   5. SteamOS starts as usual. Run `sudo eacsteam setup --apply` again.
 Clearing keys is safe: with no keys the firmware boots everything, and "Restore factory keys"
 in the same menu brings the ASUS defaults back at any time.
-"""
-
-SB_ON_HOWTO = """
-Next: turn Secure Boot on.
-  1. Power off, hold Volume Down + Power for the BIOS.
-  2. Security > Secure Boot > Secure Boot: Enabled. Save and exit.
-  3. At the boot menu (or by default if you set it), choose "SteamOS EAC".
-With Secure Boot on, the stock "SteamOS" entry won't start (Valve's loader isn't signed);
-use the "Secure Boot" item in eacsteam's menu for the Valve kernel, or turn Secure Boot
-off again to go back to stock.
-"""
-
-SB_ON_HOWTO_FACTORY = """
-Next: turn Secure Boot on (the factory keys stay as they are).
-  1. Run `sudo eacsteam boot eac` (no --reboot) so the next start goes to SteamOS EAC,
-     then `sudo poweroff`.
-  2. Hold Volume Down + Power for the BIOS. Security > Secure Boot > Secure Boot: Enabled.
-     Save and exit.
-  3. It should start "SteamOS EAC". If it shows a Secure Boot error or stock SteamOS
-     doesn't start instead, pick "SteamOS EAC" in the firmware's boot menu (BIOS > Boot Menu).
-With Secure Boot on, the stock "SteamOS" entry won't start (Valve's loader isn't signed by
-anything in the factory keys). To go back to stock SteamOS, turn Secure Boot off again in the
-same menu. If switching gets tedious: SB_KEYS=owner in /home/.eacsteam/eacsteam.conf and
-`sudo eacsteam setup --apply` moves you to your own keys, which can sign Valve's kernel.
 """
 
 
