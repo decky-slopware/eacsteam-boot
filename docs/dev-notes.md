@@ -133,3 +133,24 @@ Global: --json (for the Decky backend), -q. Write commands are dry runs unless -
 - Build: `cd decky && pnpm install && pnpm run build` (tsc --noEmit clean).
 - TODO: package script (zip with dist/, main.py, plugin.json, package.json, eacsteam/ copy),
   Epic launcher section + Steam shortcuts (SteamClient.Apps.AddShortcut), self-update.
+
+## Epic launcher (lib/eacsteam/epic.py) — tested in container
+- `eacsteam epic install|update|uninstall [--apply]`, `epic status --json` (includes Steam shortcut specs).
+- Real download of EGL AppImage from Epic's URL works; validated as ELF + AppImage type 2 magic.
+- Files in the user's home, owned by them; wrapper sets TMPDIR in ~/.cache (same fs as AppImage for
+  the self-updater) and APPIMAGE_EXTRACT_AND_RUN=1 without FUSE; .desktop registers
+  x-scheme-handler/com.epicgames.launcher (xdg-mime via runuser — use absolute path, /usr/sbin).
+- Fortnite URI: com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true
+- First EAC install must happen on the EAC entry (writable overlays) in Desktop Mode (pkexec needs a
+  polkit agent and a deck password).
+- Plugin adds Steam shortcuts with SteamClient.Apps.AddShortcut (ids remembered in localStorage).
+
+## Self-update (lib/eacsteam/selfupdate.py) — tested in container
+- `self-update [--check] [--channel stable|master] [--rollback] [--apply]`. stable = latest GitHub
+  release (none published yet → friendly error); master = tip of master.
+- New code must pass `--version` before `current` switches; units re-rendered in-process (calling
+  `eacsteam repair` as a subprocess deadlocked on our own lock — found in testing).
+- Plugin's "Undo last update" runs the bundled tool, so an update to code lacking a command can
+  still be rolled back (that exact skew happened in testing).
+- Plugin zip: scripts/package-decky.sh → build/eacsteam-<ver>-decky.zip (attach to GitHub releases
+  as *decky.zip so self-update finds it).

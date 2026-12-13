@@ -3,3 +3,4 @@ __pycache__/
 /tests/vm/out/
 /decky/node_modules/
 /decky/dist/*.map
+/build/

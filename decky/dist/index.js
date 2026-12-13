@@ -91,6 +91,8 @@ const bootTo = callable("boot");
 const setDefault = callable("set_default");
 const kernelOp = callable("kernel");
 const kernelsAvailable = callable("kernels_available");
+const updateCheck = callable("update_check");
+const epicStatus = callable("epic_status");
 const plan = callable("plan");
 const apply = callable("apply");
 // --- helpers ---------------------------------------------------------------------------------------
@@ -127,6 +129,23 @@ async function planThenApply(action, title, after, needsMokPassword = false) {
         } },
         window.SP_REACT.createElement(Body, null)));
 }
+const SHORTCUT_KEY = "eacsteam.shortcuts";
+async function addShortcuts(specs) {
+    const known = JSON.parse(localStorage.getItem(SHORTCUT_KEY) ?? "{}");
+    const added = [];
+    for (const s of specs) {
+        const existing = known[s.name];
+        if (existing && appStore?.GetAppOverviewByAppID?.(existing))
+            continue; // already there
+        const id = await SteamClient.Apps.AddShortcut(s.name, s.exe, s.start_dir, s.launch_options);
+        SteamClient.Apps.SetShortcutName(id, s.name);
+        SteamClient.Apps.SetShortcutLaunchOptions(id, s.launch_options);
+        known[s.name] = id;
+        added.push(s.name);
+    }
+    localStorage.setItem(SHORTCUT_KEY, JSON.stringify(known));
+    return added;
+}
 const yesNo = (v) => (v === null ? "unknown" : v ? "on" : "off");
 const ICON = { pass: "✓", warn: "!", fail: "✗", unknown: "?" };
 // --- panel -----------------------------------------------------------------------------------------
@@ -136,6 +155,7 @@ function Content() {
     const [checks, setChecks] = SP_REACT.useState(null);
     const [units, setUnits] = SP_REACT.useState(null);
     const [pinned, setPinned] = SP_REACT.useState([]);
+    const [epic, setEpic] = SP_REACT.useState(null);
     const refresh = async () => {
         const r = await getStatus();
         if (r.ok && r.data) {
@@ -147,6 +167,9 @@ function Content() {
         const u = await eacService();
         if (u.ok)
             setUnits(u.data);
+        const e = await epicStatus();
+        if (e.ok)
+            setEpic(e.data);
         const a = await kernelsAvailable();
         if (a.ok && a.data)
             setPinned(a.data.pinned);
@@ -211,9 +234,41 @@ function Content() {
             st?.booted === "eac" && units && units.some((u) => u.active !== "active") && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: async () => { const r = await eacServiceStart(); if (r.ok)
                         setUnits(r.data); } }, "Start EAC service")))),
+        window.SP_REACT.createElement(DFL.PanelSection, { title: "Epic Games / Fortnite" },
+            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.Field, { label: "Epic Games Launcher" }, epic ? (epic.installed ? "installed" : "not installed") : "…")),
+            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply(epic?.installed ? "epic-update" : "epic-install", epic?.installed ? "Re-download the launcher" : "Install the Epic Games Launcher", refresh) }, epic?.installed ? "Re-download launcher" : "Install launcher")),
+            epic?.installed && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: async () => {
+                        try {
+                            const added = await addShortcuts(epic.shortcuts);
+                            toaster.toast({ title: "eacsteam", body: added.length ? `Added to Steam: ${added.join(", ")}` : "Already in your library" });
+                        }
+                        catch (e) {
+                            showText("Couldn't add shortcuts", String(e));
+                        }
+                    } }, "Add launcher and Fortnite to Steam"))),
+            epic?.installed && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.Field, { label: "First start", description: "Once, on the EAC entry in Desktop Mode: open the launcher, sign in, install Fortnite and start it. The launcher installs Easy Anti-Cheat (it asks for the deck password; set one with `passwd` if you never did)." })))),
         installed && (window.SP_REACT.createElement(DFL.PanelSection, { title: "Maintenance" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply("repair", "Repair", refresh) }, "Repair")),
+            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: async () => {
+                        const c = await updateCheck();
+                        if (!c.ok || !c.data) {
+                            showText("Update check failed", c.error.join(" "));
+                            return;
+                        }
+                        if (!c.data.update_available) {
+                            toaster.toast({ title: "eacsteam", body: `Up to date (${c.data.installed})` });
+                            return;
+                        }
+                        planThenApply("self-update", `Update to ${c.data.version}`, refresh);
+                    } }, "Check for updates")),
+            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply("self-rollback", "Go back to the previous version", refresh) }, "Undo last update")),
             st?.mok_pending && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply("mok-cancel", "Cancel MOK request", refresh) }, "Cancel MOK request")),
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,

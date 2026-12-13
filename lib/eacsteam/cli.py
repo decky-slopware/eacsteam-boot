@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from . import __version__, artifacts, check, efi, install, mok, mounts, secureboot, steamos, sync
+from . import __version__, artifacts, check, efi, epic, install, mok, mounts, secureboot, selfupdate, steamos, sync
 from .common import (BOOT_LABEL, STATE, Actions, Error, confirm, esp_path, load_config, load_state, lock, log,
                      require_root, run, save_config_value, save_state, set_quiet, step, warn)
 
@@ -363,6 +363,50 @@ def eac_units():
     return sorted(found)
 
 
+def cmd_epic(args):
+    if args.action == "status":
+        s = epic.status()
+        out(args, s, "\n".join(f"{k:<14} {v}" for k, v in s.items() if k != "shortcuts"))
+        return
+    require_root()
+    acts = Actions(args.apply)
+    if args.action in ("install", "update"):
+        epic.install(acts, update=args.action == "update")
+        if args.apply:
+            print(EPIC_NEXT)
+    elif args.action == "uninstall":
+        epic.uninstall(acts, keep_appimage=args.keep_appimage)
+    if not args.apply:
+        print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+def cmd_self_update(args):
+    if args.check:
+        c = selfupdate.check(args.channel)
+        out(args, c, f"installed {c['installed']}, latest {c['version']} ({args.channel})"
+            + ("  -> update available" if c["update_available"] else ""))
+        return
+    require_root()
+    acts = Actions(args.apply)
+    with lock():
+        if args.rollback:
+            selfupdate.rollback(acts)
+        else:
+            selfupdate.update(acts, channel=args.channel, force=args.force)
+    if not args.apply:
+        print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+EPIC_NEXT = """
+Epic Games Launcher is ready. First start (once):
+  1. Boot "SteamOS EAC" (`sudo eacsteam boot eac --reboot`) and switch to Desktop Mode.
+  2. If you never set a password for 'deck', run `passwd` in Konsole (needed for the EAC install prompt).
+  3. Start "Epic Games Launcher", sign in, install Fortnite, and start it once: the launcher
+     installs Easy Anti-Cheat and asks for your password.
+Afterwards Fortnite starts from Game Mode too (the Decky plugin can add Steam shortcuts).
+"""
+
+
 # --- guided setup ---------------------------------------------------------------------------------
 
 WIZARD = """
@@ -537,6 +581,14 @@ def build_parser():
     sp.add_argument("--with-cachyos-ca", action="store_true")
     sp = add("eac-service", cmd_eac_service, "Easy Anti-Cheat service status")
     sp.add_argument("action", nargs="?", default="status", choices=["status", "start"])
+    sp = add("self-update", cmd_self_update, "update eacsteam and its Decky plugin", apply=True)
+    sp.add_argument("--check", action="store_true", help="only report whether an update exists")
+    sp.add_argument("--channel", choices=["stable", "master"], default="stable")
+    sp.add_argument("--rollback", action="store_true", help="go back to the previous version")
+    sp.add_argument("--force", action="store_true")
+    sp = add("epic", cmd_epic, "Epic Games Launcher for Fortnite", apply=True)
+    sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "update", "uninstall"])
+    sp.add_argument("--keep-appimage", action="store_true")
     return p
 
 

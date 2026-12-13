@@ -29,22 +29,35 @@ ACTIONS = {
     "sb-enroll-cachyos": ["sb", "enroll", "--with-cachyos-ca"],
     "mok-enroll": ["sb", "mok-enroll"],
     "mok-cancel": ["sb", "mok-cancel"],
+    "epic-install": ["epic", "install"],
+    "epic-update": ["epic", "update"],
+    "epic-uninstall": ["epic", "uninstall"],
+    "self-update": ["self-update"],
+    "self-update-master": ["self-update", "--channel", "master"],
+    "self-rollback": ["self-update", "--rollback"],
 }
 
 
-def tool():
-    """The installed copy (survives plugin updates) or the one bundled with the plugin."""
-    installed = os.path.join(STATE, "bin", "eacsteam")
-    if os.path.exists(installed):
-        return installed
+def bundled_tool():
     return os.path.join(decky.DECKY_PLUGIN_DIR, "eacsteam", "bin", "eacsteam")
 
 
-async def run(*args, env=None, timeout=3600):
+def tool(action=None):
+    """The installed copy (survives plugin updates) or the one bundled with the plugin.
+    Rollback always uses the bundled copy, so a broken update can still be undone."""
+    if action == "self-rollback" and os.path.exists(bundled_tool()):
+        return bundled_tool()
+    installed = os.path.join(STATE, "bin", "eacsteam")
+    if os.path.exists(installed):
+        return installed
+    return bundled_tool()
+
+
+async def run(*args, env=None, timeout=3600, action=None):
     e = dict(CLEAN_ENV)
     e.update(env or {})
     proc = await asyncio.create_subprocess_exec(
-        "/usr/bin/python3", "-I", tool(), *args, stdin=asyncio.subprocess.DEVNULL,
+        "/usr/bin/python3", "-I", tool(action), *args, stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=e)
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
@@ -84,6 +97,12 @@ class Plugin:
     async def eac_service_start(self):
         return await run_json("eac-service", "start")
 
+    async def update_check(self):
+        return await run_json("self-update", "--check")
+
+    async def epic_status(self):
+        return await run_json("epic", "status")
+
     async def boot(self, target: str, reboot: bool = True):
         if target not in ("eac", "sb", "stock"):
             return {"ok": False, "error": ["unknown target"]}
@@ -107,7 +126,7 @@ class Plugin:
         """Dry run: exactly what `action` would do. Shown to the user before apply()."""
         if action not in ACTIONS:
             return {"ok": False, "output": "unknown action"}
-        r = await run(*ACTIONS[action])
+        r = await run(*ACTIONS[action], action=action)
         return {"ok": r["code"] == 0, "output": (r["stderr"] + r["stdout"]).strip()}
 
     async def apply(self, action: str, mok_password: str = ""):
@@ -117,7 +136,7 @@ class Plugin:
         env = {"EACSTEAM_CONFIRMED": "1"}
         if mok_password:
             env["EACSTEAM_MOK_PASSWORD"] = mok_password
-        r = await run(*ACTIONS[action], "--apply", "--yes", env=env)
+        r = await run(*ACTIONS[action], "--apply", "--yes", env=env, action=action)
         return {"ok": r["code"] == 0, "output": (r["stderr"] + r["stdout"]).strip()}
 
     async def _main(self):

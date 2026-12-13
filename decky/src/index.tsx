@@ -44,6 +44,15 @@ const bootTo = callable<[target: string, reboot: boolean], TextResult>("boot");
 const setDefault = callable<[entry: string], TextResult>("set_default");
 const kernelOp = callable<[op: string, kid: string], TextResult>("kernel");
 const kernelsAvailable = callable<[], JsonResult<{ pinned: { id: string; title?: string }[] }>>("kernels_available");
+interface EpicStatus {
+  installed: boolean;
+  wrapper: boolean;
+  url_handler: boolean;
+  fuse: boolean;
+  shortcuts: { name: string; exe: string; start_dir: string; launch_options: string }[];
+}
+const updateCheck = callable<[], JsonResult<{ installed: string; version: string; update_available: boolean }>>("update_check");
+const epicStatus = callable<[], JsonResult<EpicStatus>>("epic_status");
 const plan = callable<[action: string], TextResult>("plan");
 const apply = callable<[action: string, mokPassword: string], TextResult>("apply");
 
@@ -103,6 +112,27 @@ async function planThenApply(action: string, title: string, after: () => void, n
   );
 }
 
+// Steam shortcuts for the launcher and Fortnite (Steam's own client API, as other plugins use it).
+declare const SteamClient: any;
+declare const appStore: any;
+const SHORTCUT_KEY = "eacsteam.shortcuts";
+
+async function addShortcuts(specs: EpicStatus["shortcuts"]) {
+  const known: Record<string, number> = JSON.parse(localStorage.getItem(SHORTCUT_KEY) ?? "{}");
+  const added: string[] = [];
+  for (const s of specs) {
+    const existing = known[s.name];
+    if (existing && appStore?.GetAppOverviewByAppID?.(existing)) continue; // already there
+    const id: number = await SteamClient.Apps.AddShortcut(s.name, s.exe, s.start_dir, s.launch_options);
+    SteamClient.Apps.SetShortcutName(id, s.name);
+    SteamClient.Apps.SetShortcutLaunchOptions(id, s.launch_options);
+    known[s.name] = id;
+    added.push(s.name);
+  }
+  localStorage.setItem(SHORTCUT_KEY, JSON.stringify(known));
+  return added;
+}
+
 const yesNo = (v: boolean | null) => (v === null ? "unknown" : v ? "on" : "off");
 const ICON: Record<string, string> = { pass: "✓", warn: "!", fail: "✗", unknown: "?" };
 
@@ -114,6 +144,7 @@ function Content() {
   const [checks, setChecks] = useState<CheckRow[] | null>(null);
   const [units, setUnits] = useState<EacUnit[] | null>(null);
   const [pinned, setPinned] = useState<{ id: string; title?: string }[]>([]);
+  const [epic, setEpic] = useState<EpicStatus | null>(null);
 
   const refresh = async () => {
     const r = await getStatus();
@@ -123,6 +154,8 @@ function Content() {
     } else setErr(r.error.join(" ") || "eacsteam isn't responding");
     const u = await eacService();
     if (u.ok) setUnits(u.data);
+    const e = await epicStatus();
+    if (e.ok) setEpic(e.data);
     const a = await kernelsAvailable();
     if (a.ok && a.data) setPinned(a.data.pinned);
   };
@@ -223,9 +256,46 @@ function Content() {
         )}
       </PanelSection>
 
+      <PanelSection title="Epic Games / Fortnite">
+        <PanelSectionRow>
+          <Field label="Epic Games Launcher">{epic ? (epic.installed ? "installed" : "not installed") : "…"}</Field>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => planThenApply(epic?.installed ? "epic-update" : "epic-install", epic?.installed ? "Re-download the launcher" : "Install the Epic Games Launcher", refresh)}>
+            {epic?.installed ? "Re-download launcher" : "Install launcher"}
+          </ButtonItem>
+        </PanelSectionRow>
+        {epic?.installed && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={async () => {
+              try {
+                const added = await addShortcuts(epic.shortcuts);
+                toaster.toast({ title: "eacsteam", body: added.length ? `Added to Steam: ${added.join(", ")}` : "Already in your library" });
+              } catch (e) {
+                showText("Couldn't add shortcuts", String(e));
+              }
+            }}>Add launcher and Fortnite to Steam</ButtonItem>
+          </PanelSectionRow>
+        )}
+        {epic?.installed && (
+          <PanelSectionRow>
+            <Field label="First start" description="Once, on the EAC entry in Desktop Mode: open the launcher, sign in, install Fortnite and start it. The launcher installs Easy Anti-Cheat (it asks for the deck password; set one with `passwd` if you never did)." />
+          </PanelSectionRow>
+        )}
+      </PanelSection>
+
       {installed && (
         <PanelSection title="Maintenance">
           <PanelSectionRow><ButtonItem layout="below" onClick={() => planThenApply("repair", "Repair", refresh)}>Repair</ButtonItem></PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={async () => {
+              const c = await updateCheck();
+              if (!c.ok || !c.data) { showText("Update check failed", c.error.join(" ")); return; }
+              if (!c.data.update_available) { toaster.toast({ title: "eacsteam", body: `Up to date (${c.data.installed})` }); return; }
+              planThenApply("self-update", `Update to ${c.data.version}`, refresh);
+            }}>Check for updates</ButtonItem>
+          </PanelSectionRow>
+          <PanelSectionRow><ButtonItem layout="below" onClick={() => planThenApply("self-rollback", "Go back to the previous version", refresh)}>Undo last update</ButtonItem></PanelSectionRow>
           {st?.mok_pending && <PanelSectionRow><ButtonItem layout="below" onClick={() => planThenApply("mok-cancel", "Cancel MOK request", refresh)}>Cancel MOK request</ButtonItem></PanelSectionRow>}
           <PanelSectionRow><ButtonItem layout="below" onClick={() => planThenApply("uninstall", "Uninstall eacsteam's boot entry", refresh)}>Uninstall boot entry</ButtonItem></PanelSectionRow>
         </PanelSection>
