@@ -1,0 +1,55 @@
+{
+  "_comment": "Pinned vendor artifacts. Every download is checked against sha256 before use. Nothing here is rebuilt or re-signed. Pins verified 2026-12-13 (see docs/findings.md).",
+  "default_kernel": "bazzite-7.2.9-ogc3.1.fc44",
+  "chain": {
+    "id": "fedora-shim-16.1-7-grub-2.12-81.fc45",
+    "shim": {
+      "url": "https://kojipkgs.fedoraproject.org/packages/shim/16.1/7/x86_64/shim-x64-16.1-7.x86_64.rpm",
+      "sha256": "0a119f3488e5da27ca55c1864ee8e131afa5ecf27689385ba09b805eb00dd608",
+      "dir": "usr/lib/efi/shim/16.1-7/EFI/fedora",
+      "files": ["shimx64.efi", "mmx64.efi"]
+    },
+    "grub": {
+      "url": "https://kojipkgs.fedoraproject.org/packages/grub2/2.12/81.fc45/x86_64/grub2-efi-x64-2.12-81.fc45.x86_64.rpm",
+      "sha256": "30d2b7b28c338db39cba72f88112defcd32bcff9f5f1ce454fc1420368599e9d",
+      "dir": "usr/lib/efi/grub2/1:2.12-81.fc45/EFI/fedora",
+      "files": ["grubx64.efi"]
+    }
+  },
+  "kernels": {
+    "bazzite-7.2.9-ogc3.1.fc44": {
+      "vendor": "bazzite",
+      "title": "Bazzite 7.2.9 (ogc3.1)",
+      "kver": "7.2.9-ogc3.1.fc44.x86_64",
+      "trust": "mok",
+      "url": "https://ghcr.io/v2/ublue-os/akmods/blobs/sha256:e0282fd2bba3dd1f386c791c40c1d57b0dcc2b49586653a1a62659cb5859f7db",
+      "sha256": "e0282fd2bba3dd1f386c791c40c1d57b0dcc2b49586653a1a62659cb5859f7db",
+      "headers": {"Authorization": "Bearer QQ=="},
+      "note": "Kernel of Bazzite stable 44.20261012.1, same pin as samos667/eacnix."
+    },
+    "cachyos-eac-7.3.7-3": {
+      "vendor": "cachyos",
+      "title": "CachyOS EAC 7.3.7-3",
+      "kver": "7.3.7-3-cachyos-eac",
+      "trust": "db",
+      "url": "https://mirror.cachyos.org/repo/x86_64/cachyos/linux-cachyos-eac-7.3.7-3-x86_64.pkg.tar.zst",
+      "sha256": "1f016955f3064d6d2e8bc29260feb6a6cee15c05cea8656a935b7590d34d4cc3",
+      "key_pkg": {
+        "url": "https://mirror.cachyos.org/repo/x86_64/cachyos/cachyos-eac-signing-key-1-2-any.pkg.tar.zst",
+        "sha256": "aa7af8efed0ac20818a0fc423221507242376abab3249bac41524ddf3b4bc48d"
+      },
+      "note": "Generic x86-64 build. The mirror keeps only current packages: download early, eacsteam keeps its own copy."
+    }
+  },
+  "tools": {
+    "sbctl": {
+      "url": "https://archive.archlinux.org/packages/s/sbctl/sbctl-0.18-2-x86_64.pkg.tar.zst",
+      "sha256": "4b42e29893d590c04bb3b70437491777c66543579473c0d0549cf049f3e0961f"
+    },
+    "pcsclite": {
+      "url": "https://archive.archlinux.org/packages/p/pcsclite/pcsclite-2.5.5-1-x86_64.pkg.tar.zst",
+      "sha256": "97a61e81f6023722e3549358220a0cddaca24e0da89ccc39eed15132e5954c4c"
+    }
+  },
+  "cachyos_ca_sha256_fingerprint": "2DECB6430E3AD1221A4E6FD32000297F13BE51DC76AB76F41F26FE44C5E836AD"
+}
