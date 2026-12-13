@@ -146,6 +146,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   (kmod static-nodes → /run/tmpfiles.d, systemd-tmpfiles --prefix=/dev --create --boot,
   modprobe uinput uhid). hid_asus_ally is fine (InputPlumber uses hidraw + evdev).
   Also seen: rog_ally driver "Could not set apply_all" (asus_armoury sysfs differs; harmless?).
+- Same root cause for the slow Game Mode: user steamos-manager opens /dev/uinput (strace:
+  `openat("/dev/uinput", O_WRONLY) = ENOENT`), logs "Encountered error running: No such file",
+  shuts down its services but never exits → Type=notify start times out (90 s) → restart loop.
+  Fixed by the same _static_nodes()/modprobe uinput. (Also ENOENT but harmless:
+  hwmon*/device/pp_power_profile_mode "GPU power profile", /sys/class/ieee80211/dev/index.)
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
