@@ -618,10 +618,12 @@ off again to go back to stock.
 
 SB_ON_HOWTO_FACTORY = """
 Next: turn Secure Boot on (the factory keys stay as they are).
-  1. Power off, hold Volume Down + Power for the BIOS.
-  2. Security > Secure Boot > Secure Boot: Enabled. Save and exit.
-  3. Boot "SteamOS EAC": run `sudo eacsteam boot eac --reboot` before step 1 so the next
-     start goes there directly, or pick it in the firmware's boot menu.
+  1. Run `sudo eacsteam boot eac` (no --reboot) so the next start goes to SteamOS EAC,
+     then `sudo poweroff`.
+  2. Hold Volume Down + Power for the BIOS. Security > Secure Boot > Secure Boot: Enabled.
+     Save and exit.
+  3. It should start "SteamOS EAC". If it shows a Secure Boot error or stock SteamOS
+     doesn't start instead, pick "SteamOS EAC" in the firmware's boot menu (BIOS > Boot Menu).
 With Secure Boot on, the stock "SteamOS" entry won't start (Valve's loader isn't signed by
 anything in the factory keys). To go back to stock SteamOS, turn Secure Boot off again in the
 same menu. If switching gets tedious: SB_KEYS=owner in /home/.eacsteam/eacsteam.conf and
