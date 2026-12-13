@@ -162,6 +162,10 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   → maintainer chose "factory now, own keys later": new SB_KEYS (auto|factory|owner),
   secureboot.key_mode(); setup skips steps 3/5 in factory mode. Test KeyMode.
 - package-decky.sh works without pnpm (uses committed dist/index.js) so it runs on the device.
+- SimpleDeckyTDP 1.0.8 on the EAC entry seemed to fall back to a plain AMD/EPP backend (stock: Asus).
+  Both asus-nb-wmi ppt_* and asus-armoury ppt_pl1_spl/pl2_sppt/pl3_fppt exist on Bazzite
+  (pl1 13 W, range 7-30), and the plugin supports both (prefers armoury). Cause not found;
+  maintainer: "works, leave it". Possible lead: two platform-profile handlers on Bazzite.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
