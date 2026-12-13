@@ -131,6 +131,13 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   (after sysext) remounts modules over the merged /usr, writable dirs, EAC units.
   A sysext directory extension for the modules was tried but couldn't be verified in the
   container (no sysext merges possible there) → not shipped.
+- Gamepad (still in that 2nd boot, before the early-unit fix): Bazzite's `hid_asus_ally` binds the
+  controller → evdev "ASUS ROG Ally X Gamepad" (event9, js0); xpad not loaded. InputPlumber
+  (user sysext) spams `Failed to write event to .../target/gamepad0: TrySendError(Closed)` →
+  its virtual target died while it still grabs the source → no input. Stock SteamOS kernel
+  has no hid_asus_ally (xpad-style device instead; to confirm on stock: `lsusb -t`).
+  **Unverified** fix candidates: `module_blacklist=hid_asus_ally` on EAC entries, or just a
+  late InputPlumber start (timing) that the early unit already fixes. Runtime test asked.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
