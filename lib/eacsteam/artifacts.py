@@ -390,6 +390,22 @@ def tools_dir():
     return os.path.join(STATE, "tools")
 
 
+def fetch_plan(kernel_id=None):
+    """What do_install would download (for dry runs); nothing is fetched."""
+    p = pins()
+    out = []
+    if not os.path.exists(os.path.join(chain_dir(), "grubx64.efi")):
+        for part in ("shim", "grub"):
+            out.append(f"download {p['chain'][part]['url'].rsplit('/', 1)[-1]} (sha256 {p['chain'][part]['sha256'][:12]}…)"
+                       f" -> {', '.join(p['chain'][part]['files'])}")
+    if not os.path.exists(os.path.join(tools_dir(), "usr", "bin", "sbctl")):
+        out.append("download sbctl + libpcsclite (Arch packages, checksummed) to " + tools_dir())
+    if kernel_id:
+        k = p["kernels"][kernel_id]
+        out.append(f"download kernel {k['title']} ({k['vendor']}, sha256 {k['sha256'][:12]}…) to {kernel_dir(kernel_id)}")
+    return out or ["everything is downloaded already"]
+
+
 def fetch_tools():
     """sbctl (+ libpcsclite) into STATE/tools. SteamOS has no sbctl, and its
     rootfs stays untouched: the tools run from /home."""

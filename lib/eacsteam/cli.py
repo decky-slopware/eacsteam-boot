@@ -189,9 +189,18 @@ def do_install(acts, assume_yes):
         if not artifacts.installed_kernels():
             kid = default_kernel()
             artifacts.fetch_kernel(kid, extra_kmods=extra_kmods(load_config(), kid))
+    else:
+        for line in artifacts.fetch_plan(None if artifacts.installed_kernels() else default_kernel()):
+            print(f"  [dry run] {line}", file=sys.stderr)
     step("Writing the boot menu to /home")
     if acts.apply:
         sync.sync()
+    else:
+        try:
+            print("  [dry run] " + sync.describe_plan(), file=sys.stderr)
+        except Error as e:
+            # Read-only preview; the real run stops here instead of writing a bad menu.
+            print(f"  [dry run] PROBLEM: {e}", file=sys.stderr)
     step("Installing systemd units and the SteamOS keep list in /etc")
     install.install_etc(acts, esp)
     step("Installing the boot loader on the ESP")
@@ -435,6 +444,7 @@ def cmd_setup(args):
         step("1-2. Install")
         if not args.apply:
             do_install(acts, args.yes)
+            print(setup_preview(cfg))
             print("\nThat was a dry run of the install. Run `sudo eacsteam setup --apply` to do it.")
             return
         do_install(acts, args.yes)
@@ -490,6 +500,27 @@ def cmd_setup(args):
         epic.install(acts)
         eac.install(acts, launch=True)
         print("Tip: the Decky plugin can add the launcher and Fortnite to your Steam library.")
+
+
+def setup_preview(cfg):
+    """What steps 3-7 will ask for, given this machine's current state (read-only)."""
+    sb = efi.secure_boot_state()
+    kid = default_kernel()
+    trust = artifacts.pins()["kernels"][kid]["trust"]
+    lines = ["", "After the install, `setup --apply` continues with (each step asks first):",
+             "  3. create your own Secure Boot keys in /home/.eacsteam/sbctl (nothing enrolled yet)"]
+    if trust == "mok":
+        lines.append(f"  4. queue the kernel vendor's key ({kid.split('-')[0]}) for MokManager: you pick a one-time\n"
+                     "     password, reboot, and confirm it on a blue screen once")
+    if sb["setup_mode"]:
+        lines.append("  5. firmware is in Setup Mode: enroll your key + Microsoft's into db, then KEK, then PK last")
+    else:
+        lines.append("  5. firmware has its factory keys (not in Setup Mode): you'll be guided to clear them in\n"
+                     "     the BIOS first; 'Restore factory keys' undoes that at any time")
+    lines.append("  6. turn Secure Boot on in the BIOS" + (" (it's off now)" if not sb["secure_boot"] else "")
+                 + ", boot 'SteamOS EAC', run the checks")
+    lines.append("  7. install the Epic Games Launcher and Easy Anti-Cheat")
+    return "\n".join(lines)
 
 
 def boot_next_ours(acts):

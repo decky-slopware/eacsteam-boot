@@ -164,6 +164,23 @@ def plan_entries(cfg, st, info, home_uuid, state_rel):
     return entries
 
 
+def describe_plan():
+    """Read-only preview of the menu `sync` would write (for dry runs): what
+    Valve boots for the next image and the EAC entry's command line."""
+    cfg = load_config()
+    home_uuid, state_rel = home_location()
+    slot = steamos.selected_slot()
+    info = steamos.slot_boot_info(slot, stash=False)
+    args = bootcfg.eac_args(info["args"], cfg["LSM"], cfg["EARLY_MODULES"].split(), cfg.get("EXTRA_EAC_ARGS", ""))
+    removed = [a for a in info["args"] if a not in args]
+    added = [a for a in args if a not in info["args"]]
+    return (f"write the boot menu to {boot_dir()}/grub.cfg for image {slot}:\n"
+            f"      Valve boots {info['kernel']} + {', '.join(info['initrds'])} (on {info['files_on']}-{slot})\n"
+            f"      Valve's arguments: {' '.join(info['args'])}\n"
+            f"      EAC entry drops:   {' '.join(removed) or '-'}\n"
+            f"      EAC entry adds:    {' '.join(added)}")
+
+
 def sync(settle=0, quiet_if_deferred=False):
     """Returns a status dict (also stored in state.json)."""
     cfg = load_config()

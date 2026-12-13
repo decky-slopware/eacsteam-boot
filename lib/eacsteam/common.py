@@ -266,7 +266,8 @@ class Actions:
         return None
 
     def cmd(self, cmd, description=None):
-        return self.do(description or f"run: {shlex.join(cmd)}", run, cmd)
+        desc = f"{description}\n      $ {shlex.join(cmd)}" if description else f"run: {shlex.join(cmd)}"
+        return self.do(desc, run, cmd)
 
 
 def confirm(question, assume_yes=False, strong=False):

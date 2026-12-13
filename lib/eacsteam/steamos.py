@@ -435,7 +435,7 @@ def _resolve_root(search, candidates, file_exists):
                 f"efi or rootfs partition; refusing to guess")
 
 
-def slot_boot_info(slot, need_files=True):
+def slot_boot_info(slot, need_files=True, stash=True):
     """How Valve boots `slot`: its grub.cfg entry, and which filesystem the
     kernel and initramfs live on (by device and UUID).
 
@@ -484,7 +484,7 @@ def slot_boot_info(slot, need_files=True):
             # Read now, while mounted: the daily Secure Boot entry signs a copy.
             "kernel_sha256": _sha(kernel_local) if need_files else None,
         })
-        if need_files:
+        if need_files and stash:
             info["kernel_bytes_path"] = _stash_kernel(kernel_local, info["kernel_sha256"])
     log(f"image {slot}: Valve boots {info['kernel']} (on {where}) with {len(info['args'])} arguments")
     return info

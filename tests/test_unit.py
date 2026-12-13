@@ -313,3 +313,48 @@ class RealSteamOSGrub(unittest.TestCase):
         cfg = ("submenu 'Advanced' {\n menuentry 'SteamOS, old' {\n  linux /old\n  initrd /oldi\n }\n}\n"
                "menuentry 'SteamOS' {\n linux /new a\n initrd /newi\n}\n")
         self.assertEqual(steamos.parse_grub_cfg(cfg)["kernel"], "/new")
+
+
+class SetupDryRun(unittest.TestCase):
+    """`eacsteam setup` without --apply on a fresh machine: nothing downloaded,
+    nothing installed. Must print the plan, write nothing, and not crash."""
+
+    def test_fresh_dry_run(self):
+        from unittest import mock
+        from eacsteam import cli, sync, common
+        from eacsteam.common import STATE
+        with open(os.path.join(HERE, "fixtures", "steamos-3.10-grub.cfg")) as f:
+            info = steamos.parse_grub_cfg(f.read())
+        info["args"].append("steamos.efi=PARTUUID=99999999-0000-4000-8000-000000000000")
+        info.update({"slot": "B", "files_on": "rootfs", "files_uuid": "u", "kernel_sha256": None})
+        esp = tempfile.mkdtemp()
+        before = set()
+        for d, _, fs in os.walk(STATE):
+            before |= {os.path.join(d, f) for f in fs}
+        acts = common.Actions(False)
+        buf = io.StringIO()
+        with mock.patch.object(cli, "esp_path", lambda: esp), \
+                mock.patch.object(sync, "home_location", lambda: ("home-uuid", "/.eacsteam")), \
+                mock.patch.object(steamos, "selected_slot", lambda: "B"), \
+                mock.patch.object(steamos, "slot_boot_info", lambda slot, **kw: dict(info)), \
+                mock.patch.object(install, "our_entries", lambda: []), \
+                mock.patch.object(install.artifacts, "installed_kernels", lambda: []), \
+                mock.patch.object(install.artifacts, "chain_dir", lambda: os.path.join(esp + "-nochain")), \
+                mock.patch.object(install.artifacts, "tools_dir", lambda: os.path.join(esp + "-notools")), \
+                mock.patch.object(install, "esp_disk_part", lambda e: ("/dev/nvme0n1", "1")), \
+                mock.patch.object(install, "install_etc", lambda a, e: None), \
+                mock.patch("sys.stdout", buf), mock.patch("sys.stderr", buf):
+            cli.do_install(acts, False)
+        text = buf.getvalue()
+        self.assertIn("[dry run] download shim-x64", text)
+        self.assertIn("[dry run] download kernel", text)
+        self.assertIn("EAC entry adds:    ", text)
+        self.assertIn("lockdown=integrity", text)
+        self.assertIn("EAC entry drops:   amd_iommu=off", text)
+        self.assertIn("[dry run] write shimx64.efi", text)
+        self.assertIn("$ efibootmgr --create-only --disk /dev/nvme0n1 --part 1", text)
+        self.assertEqual(os.listdir(esp), [], "dry run wrote to the ESP")
+        after = set()
+        for d, _, fs in os.walk(STATE):
+            after |= {os.path.join(d, f) for f in fs}
+        self.assertEqual(after - before, set(), "dry run wrote to STATE")

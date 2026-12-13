@@ -192,6 +192,10 @@ def backup_esp(esp):
     return out
 
 
+# shim 16.1 + MokManager + grub 2.12 are ~4.5 MiB together; used only by a dry run before download.
+ESP_ESTIMATE = 8 << 20
+
+
 def esp_problems(esp, stub):
     chain = artifacts.chain_dir()
     out = [f for f in ESP_FILES if not same_content(os.path.join(chain, f), os.path.join(esp_dir(esp), f))]
@@ -210,7 +214,13 @@ def install_esp(actions, esp, home_uuid, state_rel, assume_yes):
     if not todo:
         log(f"{esp_dir(esp)} is up to date")
         return []
-    need = sum(os.path.getsize(os.path.join(artifacts.chain_dir(), f)) for f in ESP_FILES) + (1 << 20)
+    chain = artifacts.chain_dir()
+    if all(os.path.exists(os.path.join(chain, f)) for f in ESP_FILES):
+        need = sum(os.path.getsize(os.path.join(chain, f)) for f in ESP_FILES) + (1 << 20)
+    elif actions.apply:
+        raise Error(f"boot files missing from {chain}; run `sudo eacsteam fetch` first. Nothing was written.")
+    else:
+        need = ESP_ESTIMATE   # dry run before anything was downloaded
     free = shutil.disk_usage(esp).free
     if need > free:
         raise Error(f"the ESP has {free >> 20} MiB free; eacsteam needs {need >> 20} MiB. Nothing was written.")
