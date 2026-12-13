@@ -113,6 +113,14 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - casefold /home → boot files moved to the ESP (see Boot chain). VM harness now builds a
   casefold /home, btrfs rootfs-A for Valve's initramfs, and fills a staging ESP with eacsteam's
   own install_esp_kernels/plan_entries. Old STATE/boot is removed by install/repair.
+- **First EAC boot on the Ally X (2026-12-13): works.** Bazzite 7.2.9 from the ESP, lockdown
+  [integrity], amdgpu + hid_asus_ally/asus_armoury load, SSH up, Steam came up after ~5 min.
+  Causes found: (1) Fedora kernels have CONFIG_DRM_SIMPLEDRM=y → simpledrm takes card0 (splash
+  holds it), amdgpu = card1, user steamos-manager reads card0 sysfs → ENOENT, hangs, 90 s start
+  timeout ×N before gamescope-session.target proceeds. Fix: EAC_COMPAT in bootcfg adds
+  `initcall_blacklist=simpledrm_platform_driver_init` (symbol verified in Bazzite System.map).
+  (2) kdumpst-init fails (kexec disabled) → `systemd.mask=kdumpst-init.service`.
+  (3) eac-boot service took 46 s: `udevadm settle` before sysinit.target always timed out → removed.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

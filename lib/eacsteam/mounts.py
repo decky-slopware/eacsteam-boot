@@ -131,7 +131,9 @@ def eac_boot_setup():
         run(["systemctl", "restart", "systemd-modules-load.service"], check=False)
         run(["udevadm", "trigger", "--type=subsystems", "--action=add"], check=False)
         run(["udevadm", "trigger", "--type=devices", "--action=add"], check=False)
-        run(["udevadm", "settle", "--timeout=45"], check=False)
+        # No `udevadm settle`: this runs before sysinit.target, and udev events can wait
+        # on units ordered after it, so settle only ever hit its timeout (46 s on the
+        # Ally X). Drivers bind asynchronously without it.
     # Units EAC installed into the writable unit directory weren't visible when
     # systemd started: load them, and start the ones that are enabled.
     run(["systemctl", "daemon-reload"], check=False)

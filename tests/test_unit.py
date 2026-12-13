@@ -302,6 +302,11 @@ class RealSteamOSGrub(unittest.TestCase):
         self.assertIn("steamos.efi=PARTUUID=99999999-0000-4000-8000-000000000000", out)
         self.assertIn("lockdown=integrity", out)
         self.assertNotIn("amd_iommu=off", out)
+        self.assertIn("initcall_blacklist=simpledrm_platform_driver_init", out)  # amdgpu must be card0
+        self.assertIn("systemd.mask=kdumpst-init.service", out)
+        dup = bootcfg.eac_args(args, "lockdown,bpf", [], "initcall_blacklist=simpledrm_platform_driver_init x=1")
+        self.assertEqual(dup.count("initcall_blacklist=simpledrm_platform_driver_init"), 1)
+        self.assertEqual(dup[-1], "x=1")
         self.assertIn("eacsteam.boot=sb", bootcfg.sb_args(args))
         self.assertIn("steamos.efi=PARTUUID=99999999-0000-4000-8000-000000000000", bootcfg.sb_args(args))
 

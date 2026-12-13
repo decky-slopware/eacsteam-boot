@@ -127,6 +127,19 @@ DROP_EXACT = {"iommu=pt", "iommu=off", "amd_iommu=off", "amd_iommu=pt", "intel_i
               "iommu=soft", "nokaslr"}
 
 
+# Vendor kernels vs. SteamOS userland (found on the Ally X):
+#  * Fedora-based kernels (Bazzite) build simpledrm in. It takes card0 for the firmware
+#    framebuffer, the splash keeps it open, and amdgpu ends up as card1; steamos-manager
+#    assumes card0, fails, and Game Mode only starts after a ~5 min timeout. Without
+#    simpledrm, amdgpu is card0 again (the OEM logo stays until amdgpu takes over).
+#    Unknown initcall names are ignored, so this is harmless on kernels without it.
+#  * kdumpst-init loads a crash kernel with kexec, which the EAC entry disables.
+EAC_COMPAT = [
+    "initcall_blacklist=simpledrm_platform_driver_init",
+    "systemd.mask=kdumpst-init.service",
+]
+
+
 def eac_args(valve_args, lsm, early_modules, extra=""):
     """Valve's arguments, minus anything that fails an EAC check, plus the
     requirements, stated explicitly so they're measured into PCR 8."""
@@ -144,8 +157,10 @@ def eac_args(valve_args, lsm, early_modules, extra=""):
     ]
     if early_modules:
         req.append("rd.modules-load=" + ",".join(early_modules))
+    req += EAC_COMPAT
     req.append("eacsteam.boot=eac")
-    return kept + req + [a for a in extra.split() if a]
+    extra = [a for a in extra.split() if a and a not in req]
+    return kept + req + extra
 
 
 def sb_args(valve_args):
