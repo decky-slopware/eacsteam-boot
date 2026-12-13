@@ -208,59 +208,26 @@ if __name__ == "__main__":
 
 
 class Eac(unittest.TestCase):
-    def setUp(self):
-        from eacsteam import eac
-        self.eac = eac
-        self.rule = os.path.join(_TMP, "rules.d", "49-eacsteam.rules")
-        eac.RULE = self.rule
-
-    def test_rule_is_valid_js_and_expires(self):
-        import time as _t
-        exp = int((_t.time() + 60) * 1000)
-        text = self.eac.rule_text("deck", exp)
-        self.assertIn('subject.user == "deck"', text)
-        self.assertIn(f"Date.now() < {exp}", text)
-        if subprocess.run(["which", "node"], capture_output=True).returncode == 0:
-            js = os.path.join(_TMP, "rule.js")
-            with open(js, "w") as f:
-                f.write("var polkit={addRule:function(f){var r=f({id:'org.freedesktop.policykit.exec',"
-                        "lookup:function(){return 'x'}},{user:'deck',local:true,active:true});"
-                        "console.log(r)},log:function(){},Result:{YES:'yes'}};\n" + text)
-            out = subprocess.run(["node", js], capture_output=True, text=True)
-            self.assertEqual(out.stdout.strip(), "yes", out.stderr)
-            with open(js, "w") as f:
-                f.write("var polkit={addRule:function(f){var r=f({id:'org.freedesktop.policykit.exec',"
-                        "lookup:function(){return 'x'}},{user:'deck',local:true,active:true});"
-                        "console.log(String(r))},log:function(){},Result:{YES:'yes'}};\n"
-                        + self.eac.rule_text("deck", 1000))
-            out = subprocess.run(["node", js], capture_output=True, text=True)
-            self.assertEqual(out.stdout.strip(), "undefined", "an expired rule must not allow anything")
-        os.makedirs(os.path.dirname(self.rule), exist_ok=True)
-        with open(self.rule, "w") as f:
-            f.write(self.eac.rule_text("deck", 1000))
-        self.assertFalse(self.eac.window_open(), "expired rule counts as closed")
-
-    def test_detects_units_and_wait_closes_window(self):
-        from eacsteam import mounts
-        upper, _, _ = mounts.overlay_dirs(self.eac.UNIT_DIR)
-        os.makedirs(upper, exist_ok=True)
-        self.assertEqual(self.eac.eac_units(), [])
-        with open(os.path.join(upper, "easyanticheat_eos.service"), "w") as f:
-            f.write("[Service]\n")
-        with open(os.path.join(upper, "unrelated.service"), "w") as f:
-            f.write("[Service]\n")
-        self.assertEqual(self.eac.eac_units(), ["easyanticheat_eos.service"])
-        os.makedirs(os.path.dirname(self.rule), exist_ok=True)
-        with open(self.rule, "w") as f:
-            f.write("x")
-        calls = []
+    def test_status_reads_sysext_install(self):
         from unittest import mock
-        fake_run = lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")  # noqa: E731
-        with mock.patch.object(self.eac, "run", fake_run), mock.patch.object(self.eac.time, "sleep"), \
-                mock.patch.object(mounts, "manage_added_units", lambda: []):
-            self.assertTrue(self.eac.wait(5))
-        self.assertFalse(os.path.exists(self.rule), "window closed once EAC appeared")
-        self.assertIn(["systemctl", "enable", "--now", "easyanticheat_eos.service"], calls)
+        from eacsteam import eac
+        img = os.path.join(_TMP, "extensions", "easyanticheat_eos.raw")
+        auth = os.path.join(_TMP, "authorizedusers")
+        os.makedirs(os.path.dirname(img), exist_ok=True)
+        os.makedirs(auth, exist_ok=True)
+        fake_run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "active\n", "")  # noqa: E731
+        with mock.patch.object(eac, "SYSEXT_IMAGE", img), mock.patch.object(eac, "SERVICE_BIN", img + ".bin"), \
+                mock.patch.object(eac, "AUTH_DIR", auth), mock.patch.object(eac, "run", fake_run), \
+                mock.patch.object(eac.epic, "status", lambda: {"installed": False}), \
+                mock.patch.object(eac.epic, "desktop_user", lambda: mock.Mock(pw_uid=4242)):
+            self.assertFalse(eac.status()["standalone"])
+            open(img, "w").close()
+            st = eac.status()
+            self.assertTrue(st["standalone"])
+            self.assertFalse(st["user_authorized"])
+            self.assertFalse(st["ready"])
+            open(os.path.join(auth, "4242"), "w").close()
+            self.assertTrue(eac.status()["ready"])
 
 
 class RealSteamOSGrub(unittest.TestCase):
@@ -535,3 +502,15 @@ class SecureBootKeep(unittest.TestCase):
         self.assertEqual(len(p), 16 + 24 + 3)
         self.assertEqual(struct.unpack_from("<H", p)[0], 2026)
         self.assertEqual(struct.unpack_from("<HH", p, 16 + 4), (0x0200, 0x0EF1))
+
+
+class SteamDeckGuard(unittest.TestCase):
+    def test_detect(self):
+        from unittest import mock
+        from eacsteam import common
+        dmi = {"/sys/class/dmi/id/sys_vendor": "Valve\n", "/sys/class/dmi/id/product_name": "Galileo\n"}
+        with mock.patch.object(common, "read_text", side_effect=lambda p, d=None: dmi.get(p, d)):
+            self.assertEqual(common.steam_deck(), "Steam Deck OLED")
+        dmi["/sys/class/dmi/id/sys_vendor"] = "ASUSTeK COMPUTER INC.\n"
+        with mock.patch.object(common, "read_text", side_effect=lambda p, d=None: dmi.get(p, d)):
+            self.assertIsNone(common.steam_deck())

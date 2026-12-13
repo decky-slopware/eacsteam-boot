@@ -1,7 +1,7 @@
-# eacsteam: on the EAC entry only, make the vendor kernel's modules visible and
-# the directories EAC's installer writes to writable. Does nothing on any other boot.
+# eacsteam: on the EAC entry only, make the vendor kernel's modules visible again after
+# systemd-sysext merged /usr. Does nothing on any other boot.
 [Unit]
-Description=eacsteam: EAC boot setup (writable EAC dirs, EAC services)
+Description=eacsteam: EAC boot setup (vendor modules after the sysext merge)
 DefaultDependencies=no
 ConditionKernelCommandLine=eacsteam.boot=eac
 RequiresMountsFor=@STATE@

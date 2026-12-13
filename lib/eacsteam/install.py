@@ -17,6 +17,8 @@ with STATE/app/current pointing at the active one; units call STATE/bin/eacsteam
 """
 
 import json
+import hashlib
+import re
 import os
 import sys
 import shutil
@@ -24,7 +26,7 @@ import tarfile
 import time
 
 from . import __version__, artifacts, bootcfg, efi
-from .common import (BOOT_LABEL, ESP_BOOT_REL, ESP_DIRNAME, REPO_DIR, STATE, Error, atomic_copy, atomic_write,
+from .common import (Actions, BOOT_LABEL, ESP_BOOT_REL, ESP_DIRNAME, REPO_DIR, STATE, Error, atomic_copy, atomic_write,
                      confirm, esp_path, esp_room_for, fs_uuid, load_config, log, mount_of, run, same_content, sha256_file,
                      step, warn)
 
@@ -63,6 +65,57 @@ def bin_path():
 
 
 # --- code release (self-copy) ---------------------------------------------------------
+
+
+CODE_DIRS = ("bin", "lib", "config", "units", "scripts")
+
+
+def code_digest(root):
+    h = hashlib.sha256()
+    for d in CODE_DIRS:
+        base = os.path.join(root, d)
+        for r, dirs, files in sorted(os.walk(base)):
+            dirs[:] = sorted(x for x in dirs if x not in ("__pycache__", "node_modules"))
+            for f in sorted(files):
+                if f.endswith(".pyc"):
+                    continue
+                path = os.path.join(r, f)
+                h.update(os.path.relpath(path, root).encode() + b"\0")
+                try:
+                    with open(path, "rb") as fh:
+                        h.update(fh.read())
+                except OSError:
+                    pass
+    return h.hexdigest()
+
+
+def _version_tuple(v):
+    return tuple(int(x) if x.isdigit() else 0 for x in v.split("+")[0].split("."))
+
+
+def installed_version():
+    try:
+        with open(os.path.join(STATE, "app", "current", "lib", "eacsteam", "__init__.py")) as f:
+            m = re.search(r'__version__ = "([^"]+)"', f.read())
+        return m.group(1) if m else None
+    except OSError:
+        return None
+
+
+def refresh_release_if_stale():
+    """Run from a different copy (a git checkout, the Decky plugin's bundled copy): make the
+    installed copy, which the systemd units and the plugin use, match it. Never downgrades."""
+    cur = os.path.join(STATE, "app", "current")
+    if not os.path.isdir(cur) or os.path.realpath(REPO_DIR) == os.path.realpath(cur):
+        return False
+    inst = installed_version()
+    if inst and _version_tuple(inst) > _version_tuple(__version__):
+        return False
+    if code_digest(REPO_DIR) == code_digest(cur):
+        return False
+    log(f"updating eacsteam's installed copy ({inst}) from {REPO_DIR} ({__version__})")
+    install_release(Actions(True))
+    return True
 
 
 def install_release(actions, src=REPO_DIR, version=__version__):

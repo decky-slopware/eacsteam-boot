@@ -9,7 +9,7 @@ import time
 
 from . import __version__, artifacts, check, eac, efi, epic, install, mok, mounts, secureboot, selfupdate, steamos, sync
 from .common import (BOOT_LABEL, STATE, Actions, Error, confirm, esp_path, load_config, load_state, lock, log,
-                     require_root, run, save_config_value, save_state, set_quiet, step, warn)
+                     require_root, run, save_config_value, save_state, set_quiet, step, warn, steam_deck, STEAM_DECK_WARNING)
 
 
 def out(args, data, text=None):
@@ -57,7 +57,80 @@ def gather_status():
         "mok_enrolled": active_mok_enrolled(cfg, st),
         "setup_step": st.get("setup_step"),
         "last_check": st.get("last_check"),
+        "steam_deck": steam_deck(),
     }
+
+
+def journey(s=None):
+    """Where setup stands and the one thing to do next, for `status` and the Decky plugin.
+    Steps: install, key, secure-boot, eac, epic, play. Each next action is one the plugin can
+    run directly (setup, own-keys-clear, reboot-bios, reboot-eac, switch-desktop, play)."""
+    s = s or gather_status()
+    cfg = load_config()
+    st = load_state()
+    ep = epic.status() if _safe(lambda: epic.desktop_user()) else {"installed": False, "fortnite_dir": None}
+    ea = _safe(eac.status) or {}
+    installed = bool(s["esp_installed"] and s["boot_entry"] and s["kernels"])
+    trust = next((k["trust"] for k in s["kernels"] if k["id"] == s["active_kernel"]), None)
+    mok_needed = trust == "mok" and not s["mok_enrolled"] and not s["mok_pending"] and \
+        not (s["mok_enrolled"] is None and st.get("mok_queued"))
+    sbs = _safe(secureboot.status) or {}
+    mode = _safe(lambda: secureboot.key_mode(cfg, trust, sbs)) if trust and sbs else None
+    eac_ok = bool(ea.get("standalone") and ea.get("user_authorized"))
+    checks = (s.get("last_check") or {}).get("results") or []
+    failed = [c for c in checks if c["status"] == "fail"]
+    steps = {
+        "install": installed,
+        "key": installed and (mode == "factory" or bool(sbs.get("owner_db_enrolled"))) and
+               (trust != "mok" or bool(s["mok_enrolled"]) or (s["mok_enrolled"] is None and bool(st.get("mok_queued"))
+                                                               and not s["mok_pending"])),
+        "secure-boot": bool(s["secure_boot"]),
+        "eac": eac_ok,
+        "epic": bool(ep.get("installed") and ep.get("fortnite_dir")),
+    }
+
+    def nxt(step, action, title, detail):
+        if s.get("steam_deck") and not installed:
+            step, action, title, detail = "install", "unsupported", f"Not for the {s['steam_deck']}", \
+                STEAM_DECK_WARNING
+        return {"step": step, "action": action, "title": title, "detail": detail,
+                "steps": steps, "key_mode": mode, "fortnite_dir": ep.get("fortnite_dir"),
+                "epic_installed": bool(ep.get("installed")), "eac_ready": eac_ok,
+                "failed_checks": [c["requirement"] for c in failed]}
+
+    if not installed or not ep.get("installed") or not eac_ok or mok_needed:
+        return nxt("install", "setup", "Set up eacsteam" if not installed else "Finish setting up",
+                   "Installs the signed boot entry, the Epic Games Launcher and Easy Anti-Cheat"
+                   + (", and asks for a one-time password for the kernel's key" if mok_needed else "") + ".")
+    if mode == "owner" and not sbs.get("owner_db_enrolled"):
+        if not s["setup_mode"]:
+            return nxt("key", "own-keys-clear", "Clear the factory keys",
+                       "Restart into the BIOS, clear the Secure Boot keys once. Everything is backed up first.")
+        return nxt("key", "setup", "Enroll your keys", "The firmware is in Setup Mode: enroll Microsoft's, "
+                   "the vendor's and your own keys.")
+    if not s["secure_boot"]:
+        return nxt("secure-boot", "reboot-bios", "Turn Secure Boot on",
+                   "Restarts into the BIOS. Turn Secure Boot on, save, and it starts SteamOS EAC."
+                   + (" A blue screen asks you to confirm the key (needs a USB keyboard)." if s["mok_pending"] else ""))
+    if s["mok_pending"]:
+        return nxt("key", "reboot-eac", "Confirm the kernel's key",
+                   "Restart into SteamOS EAC; a blue screen asks for your one-time password (USB keyboard).")
+    if s["booted"] != "eac":
+        return nxt("play", "reboot-eac", "Restart into SteamOS EAC", "Anti-cheat games only run there.")
+    if failed:
+        return nxt("play", "check", "Something doesn't pass",
+                   "Failing: " + ", ".join(c["requirement"] for c in failed))
+    if not ep.get("fortnite_dir"):
+        return nxt("epic", "switch-desktop", "Sign in to Epic and install Fortnite",
+                   "Switch to Desktop Mode, open Epic Games Launcher, sign in and install Fortnite.")
+    return nxt("play", "play", "Ready", "Everything Epic checks for passes on this boot.")
+
+
+def _safe(fn):
+    try:
+        return fn()
+    except Exception:  # status must never fail because one part can't be read
+        return None
 
 
 def active_mok_enrolled(cfg, st):
@@ -74,6 +147,14 @@ def active_mok_enrolled(cfg, st):
             return mok.is_enrolled(f.read())
     except (Error, OSError, KeyError):
         return None
+
+
+def cmd_switch_desktop(args):
+    """Game Mode -> Desktop Mode, as the session's user."""
+    require_root()
+    u = epic.desktop_user()
+    run(["systemd-run", f"--machine={u.pw_name}@.host", "--user", "--collect", "--quiet",
+         "steamos-session-select", "plasma"])
 
 
 def cmd_status(args):
@@ -94,6 +175,9 @@ def cmd_status(args):
                      f" {ls.get('message', '')} {('image ' + ls['slot']) if ls.get('slot') else ''}")
     if s["etc_problems"]:
         lines.append(f"needs repair:    {len(s['etc_problems'])} file(s) in /etc (run `sudo eacsteam repair --apply`)")
+    s["next"] = journey(s)
+    n = s["next"]
+    lines.append(f"next:            {n['title']}: {n['detail']}")
     out(args, s, "\n".join(lines))
 
 
@@ -146,6 +230,14 @@ def cmd_kernels(args):
         out(args, {"pinned": pinned, "discovered": found},
             "\n".join([f"  {k['id']}  (pinned)" for k in pinned] +
                       [f"  {k['id']}  (newer, unpinned: add with --allow-unpinned)" for k in found]))
+    elif args.action in ("add", "remove", "select") and not args.apply:
+        verb = {"add": f"download and verify {args.id}, copy it to the ESP's eacsteam folder and add it to "
+                       "the boot menu",
+                "remove": f"take {args.id} out of the boot menu, then delete its files (ESP copy included)",
+                "select": f"make {args.id} the EAC entry's kernel (copies it to the ESP if needed) and "
+                          "rewrite the boot menu"}[args.action]
+        print(f"  [dry run] {verb}", file=sys.stderr)
+        print("\nThat was a dry run. Run again with --apply to do it.")
     elif args.action == "add":
         require_root()
         with lock():
@@ -159,7 +251,7 @@ def cmd_kernels(args):
                     raise Error(f"no kernel called {args.id}; see `eacsteam kernels available --online`")
             artifacts.fetch_kernel(args.id, spec, extra_kmods(cfg, args.id))
             warn_trust(args.id)
-            install.install_esp_kernels(Actions(True), [args.id], False)
+            install.install_esp_kernels(Actions(True), [args.id], True)
             sync.sync()
     elif args.action == "remove":
         require_root()
@@ -175,9 +267,9 @@ def cmd_kernels(args):
     elif args.action == "select":
         require_root()
         if args.id not in {k["id"] for k in artifacts.installed_kernels()}:
-            raise Error(f"{args.id} isn't installed (`eacsteam kernels add {args.id}`)")
+            raise Error(f"{args.id} isn't installed (`eacsteam kernels add {args.id} --apply`)")
         with lock():
-            install.install_esp_kernels(Actions(True), [args.id], False)
+            install.install_esp_kernels(Actions(True), [args.id], True)
             st["active_kernel"] = args.id
             save_state(st)
             warn_trust(args.id)
@@ -358,7 +450,9 @@ def cmd_boot(args):
             sync.set_next(target)
             run(["efibootmgr", "--bootnext", f"{ours[0]['num']:04X}"])
             log(f"next boot: {target} (once; afterwards the normal default applies)")
-    if args.reboot:
+    if args.firmware_setup:
+        run(["systemctl", "reboot", "--firmware-setup"])
+    elif args.reboot:
         run(["systemctl", "reboot"])
 
 
@@ -424,30 +518,15 @@ def cmd_eac(args):
     if args.action == "status":
         st = eac.status()
         lines = [f"running EAC entry:  {'yes' if st['booted_eac'] else 'no'}",
-                 f"standalone service: {'installed' if st['standalone'] else 'no'}"
-                 + (f" (sysext image, user {'authorized' if st['user_authorized'] else 'NOT authorized'})"
-                    if st['standalone'] else ""),
-                 f"unit dir writable:  {'yes' if st['unit_dir_writable'] else 'no'}",
-                 f"approval window:    {'open' if st['approval_window_open'] else 'closed'}",
-                 "services:           " + (", ".join(f"{u['unit']} ({u['enabled']}, {u['active']})" for u in st["units"])
-                                          or "not installed yet")]
+                 f"service:            {'installed' if st['standalone'] else 'not installed'}"
+                 + (f" (user {'authorized' if st['user_authorized'] else 'NOT authorized'})" if st["standalone"] else ""),
+                 "units:              " + (", ".join(f"{u['unit']} ({u['enabled']}, {u['active']})" for u in st["units"])
+                                          or "-")]
         out(args, st, "\n".join(lines))
         return
     require_root()
-    if args.action == "wait":
-        return 0 if eac.wait(args.timeout) else 1
     acts = Actions(args.apply)
-    if args.action == "install":
-        if args.via_launcher:
-            eac.install(acts, minutes=args.minutes, launch=not args.no_launch)
-        else:
-            eac.install_standalone(acts)
-    elif args.action == "uninstall":
-        eac.uninstall_standalone(acts)
-    elif args.action == "cancel":
-        eac.close_window(acts)
-    elif args.action == "start":
-        eac.start(acts)
+    {"install": eac.install, "uninstall": eac.uninstall, "start": eac.start}[args.action](acts)
     if not args.apply:
         print("\nThat was a dry run. Run again with --apply to do it.")
 
@@ -522,6 +601,14 @@ def cmd_setup(args):
     require_root()
     if not steamos.is_steamos() and not args.force:
         raise Error("this isn't SteamOS (use --force to continue anyway)")
+    deck = steam_deck()
+    if deck:
+        print(f"\n*** {deck} detected ***\n{STEAM_DECK_WARNING}\n", file=sys.stderr)
+        if not args.force:
+            raise Error("stopped: not supported on a Steam Deck")
+        if args.apply and not confirm("Set up eacsteam on a Steam Deck anyway, at your own risk?",
+                                      False, strong=True):
+            raise Error("stopped")
     print(WIZARD)
     acts = Actions(args.apply)
     with lock():
@@ -547,7 +634,7 @@ def cmd_setup(args):
 
         step("Epic Games Launcher and Easy Anti-Cheat's service")
         epic.install(acts)
-        eac.install_standalone(acts)
+        eac.install(acts)
 
         if mode == "owner":
             # Advanced route (SB_KEYS=owner): own keys in db, needs Setup Mode once.
@@ -558,7 +645,7 @@ def cmd_setup(args):
                 if not sb["setup_mode"]:
                     secureboot.backup_vars(force=True)
                     print(SETUP_MODE_HOWTO)
-                    if confirm("Reboot into the BIOS now?", args.yes):
+                    if not args.no_reboot and confirm("Reboot into the BIOS now?", args.yes):
                         run(["systemctl", "reboot", "--firmware-setup"])
                     return
                 secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes,
@@ -606,11 +693,11 @@ def cmd_setup(args):
         boot_next_ours(acts)
         if not sb_on:
             print(REBOOT_BIOS_HOWTO.format(mok=MOK_STEP if not mok_ok else "", finish=FINISH))
-            if confirm("Reboot into the BIOS now?", args.yes):
+            if not args.no_reboot and confirm("Reboot into the BIOS now?", args.yes):
                 run(["systemctl", "reboot", "--firmware-setup"])
         else:
             print(REBOOT_EAC_HOWTO.format(mok=MOK_STEP if not mok_ok else "", finish=FINISH))
-            if confirm("Reboot into SteamOS EAC now?", args.yes):
+            if not args.no_reboot and confirm("Reboot into SteamOS EAC now?", args.yes):
                 run(["systemctl", "reboot"])
 
 
@@ -709,11 +796,12 @@ def build_parser():
 
     sp = add("setup", cmd_setup, "guided setup (start here)", apply=True)
     sp.add_argument("--force", action="store_true")
+    sp.add_argument("--no-reboot", action="store_true", help="never offer to reboot at the end (Decky plugin)")
     add("status", cmd_status, "what's installed and how this boot started")
     add("check", cmd_check, "check Epic's EAC requirements for this boot")
     sp = add("fetch", cmd_fetch, "download and verify boot files and the kernel")
     sp.add_argument("--kernel")
-    sp = add("kernels", cmd_kernels, "list, add, remove or select EAC kernels")
+    sp = add("kernels", cmd_kernels, "list, add, remove or select EAC kernels", apply=True)
     sp.add_argument("action", choices=["list", "available", "add", "remove", "select"])
     sp.add_argument("id", nargs="?")
     sp.add_argument("--online", action="store_true", help="also look for newer kernels")
@@ -732,19 +820,16 @@ def build_parser():
     sp = add("boot", cmd_boot, "choose what the next boot starts")
     sp.add_argument("target", choices=["eac", "sb", "stock"])
     sp.add_argument("--reboot", action="store_true")
+    sp.add_argument("--firmware-setup", action="store_true", help="reboot into the BIOS (it then boots the target)")
     sp.add_argument("--force", action="store_true")
+    add("switch-to-desktop", cmd_switch_desktop, "Game Mode -> Desktop Mode")
     sp = add("default", cmd_default, "default entry of eacsteam's menu")
     sp.add_argument("entry")
     sp = add("sb", cmd_sb, "Secure Boot keys and MOK", apply=True)
     sp.add_argument("action", choices=["status", "backup", "use-own-keys", "create-keys", "enroll", "mok-enroll", "mok-cancel"])
     sp.add_argument("--with-cachyos-ca", action="store_true")
     sp = add("eac", cmd_eac, "install and manage Easy Anti-Cheat", apply=True)
-    sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "uninstall", "cancel", "start", "wait"])
-    sp.add_argument("--via-launcher", action="store_true",
-                    help="old way: let the launcher's bootstrapper install it during a short polkit window")
-    sp.add_argument("--minutes", type=int, default=eac.WINDOW_MIN, help="approval window length")
-    sp.add_argument("--no-launch", action="store_true", help="don't start Fortnite (the plugin starts it via Steam)")
-    sp.add_argument("--timeout", type=int, default=eac.WINDOW_MIN * 60, help=argparse.SUPPRESS)
+    sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "uninstall", "start"])
     sp = add("self-update", cmd_self_update, "update eacsteam and its Decky plugin", apply=True)
     sp.add_argument("--check", action="store_true", help="only report whether an update exists")
     sp.add_argument("--channel", choices=["stable", "master"], default="stable")
@@ -765,6 +850,11 @@ def main(argv=None):
             print(f"eacsteam: kernels {args.action} needs a kernel id", file=sys.stderr)
             return 2
     try:
+        if getattr(args, "apply", False) and os.geteuid() == 0:
+            try:
+                install.refresh_release_if_stale()
+            except (Error, OSError) as e:
+                warn(f"couldn't update the installed copy: {e}")
         return args.fn(args) or 0
     except Error as e:
         if args.json:

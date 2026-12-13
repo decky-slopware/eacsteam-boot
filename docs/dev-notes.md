@@ -304,6 +304,19 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   dbxDefault / pre-clear backup, written with an empty-signature AUTH_2 header (efitools
   `efi-updatevar -e` style), attrs 0x27; non-fatal. UNKNOWN: whether ASUS/AMI accepts that write
   in Setup Mode. `sb use-own-keys` sets SB_KEYS=owner + SB_ENTRY=yes. SB_KEEP_VENDOR_CERTS=no opts out.
+- Plugin showed EAC "not installed" + its install failed: the installed copy
+  (STATE/app/current) and the plugin's bundled copy were both 0.1.0 from before the standalone
+  code; same version string → never replaced. Fix: any --apply run refreshes the installed copy
+  when its code digest differs (never downgrades); plugin uses the newer of bundled/installed;
+  version 0.2.0.
+- Dropped the legacy launcher/polkit EAC install and the writable /usr overlays (WRITABLE_DIRS,
+  mount_writable, manage_added_units). Only the standalone service remains (the Flatpak EGL,
+  Epic's supported one, can't install EAC at all). Old STATE/overlay/usr-* dirs are leftovers.
+- Steam Deck guard: setup refuses on DMI vendor Valve (Jupiter/Galileo) unless --force + typed
+  yes; plugin shows a stop card (maintainer: Deck firmware's SB support is partial, MOK step can
+  break SteamOS boot).
+- kernels add/remove/select now dry-run by default (--apply), so the plugin can preview them.
+- status --json has `next` (cli.journey): step + action for the plugin's hero card.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

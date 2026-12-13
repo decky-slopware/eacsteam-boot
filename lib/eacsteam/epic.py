@@ -10,10 +10,8 @@ The AppImage comes from Epic's own download URL over HTTPS. Epic doesn't publish
 checksums, so it can't be pinned; eacsteam checks that it is an AppImage and
 records the hash it got.
 
-The launcher installs Easy Anti-Cheat itself (with pkexec), into /usr/local/bin and
-/usr/lib/systemd/system. Those are writable only on the EAC entry (eacsteam's overlays),
-so the first game start must happen there, and in Desktop Mode, where a password
-prompt can appear.
+Easy Anti-Cheat's service isn't the launcher's job here: eacsteam installs it with
+Epic's standalone setup (eac.py).
 """
 
 import json
@@ -101,7 +99,26 @@ def status():
         "downloaded": meta.get("time"), "sha256": meta.get("sha256"), "source": meta.get("final_url"),
         "fuse": bool(shutil.which("fusermount") or shutil.which("fusermount3")),
         "shortcuts": shortcut_specs(p),
+        "fortnite_dir": fortnite_dir(p),
     }
+
+
+def fortnite_dir(p=None):
+    """Where Fortnite is installed, or None. Guesswork: looks for a FortniteGame folder
+    a few levels under ~/Games (the launcher's default library) and ~/."""
+    p = p or paths()
+    for root, depth in ((os.path.join(p["home"], "Games"), 4), (p["home"], 2)):
+        if not os.path.isdir(root):
+            continue
+        base = root.count(os.sep)
+        for d, subdirs, _ in os.walk(root):
+            if "FortniteGame" in subdirs:
+                return d
+            if d.count(os.sep) - base >= depth:
+                subdirs[:] = []
+            else:
+                subdirs[:] = [s for s in subdirs if not s.startswith(".") and s != "steamapps"]
+    return None
 
 
 def shortcut_specs(p=None):
@@ -232,8 +249,6 @@ def install(actions, update=False):
              os.path.dirname(p["desktop"])], check=False, env=env)
     actions.do(f"write the launcher wrapper ({p['wrapper']}) and register {SCHEME}:// links for {u.pw_name}",
                write_files)
-    if not shutil.which("pkexec"):
-        warn("pkexec is missing: the launcher can't install Easy Anti-Cheat by itself")
 
 
 def uninstall(actions, keep_appimage=False):

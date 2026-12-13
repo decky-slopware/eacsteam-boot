@@ -45,6 +45,10 @@ firmware ──► SteamOS (stock entry, untouched)
 | Lockdown | needs `lockdown=integrity` (eacsteam adds it) | forced |
 | On Epic's tested list | Bazzite tested | CachyOS tested |
 
+> **Not for the Steam Deck.** Its firmware only half supports Secure Boot, and the MOK key
+> step can leave SteamOS unable to start. `setup` refuses to run on one. eacsteam is tested on a
+> ROG Ally X.
+
 ## Quick start
 
 ```bash
@@ -99,8 +103,8 @@ sudo eacsteam boot eac --reboot        # boot the EAC entry once
 sudo eacsteam boot sb --reboot         # Valve kernel with Secure Boot, once
 sudo eacsteam boot stock --reboot      # stock SteamOS (only with Secure Boot off)
 eacsteam kernels list
-sudo eacsteam kernels add cachyos-eac-7.3.7-3
-sudo eacsteam kernels select cachyos-eac-7.3.7-3
+sudo eacsteam kernels add cachyos-eac-7.3.7-3 --apply
+sudo eacsteam kernels select cachyos-eac-7.3.7-3 --apply
 sudo eacsteam repair --apply           # put back anything missing
 ```
 

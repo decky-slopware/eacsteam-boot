@@ -52,30 +52,6 @@ class Overlays(unittest.TestCase):
         self.mounted.append(d)
         return d
 
-    def test_writable_overlay_only_adds(self):
-        target = self.ro_dir({"steamos.service": "valve"})
-        with self.assertRaises(OSError):
-            open(os.path.join(target, "x"), "w")
-        upper, _, quarantine = mounts.overlay_dirs(target)
-        os.makedirs(upper, exist_ok=True)
-        with open(os.path.join(upper, "steamos.service"), "w") as f:   # would shadow SteamOS's file
-            f.write("stale copy")
-        with open(os.path.join(upper, "easyanticheat.service"), "w") as f:  # EAC's own unit: kept
-            f.write("eac")
-        self.assertTrue(mounts.mount_writable(target))
-        self.mounted.append(target)
-        with open(os.path.join(target, "steamos.service")) as f:
-            self.assertEqual(f.read(), "valve", "SteamOS's file must stay visible")
-        with open(os.path.join(target, "easyanticheat.service")) as f:
-            self.assertEqual(f.read(), "eac")
-        with open(os.path.join(target, "new-file"), "w") as f:            # now writable
-            f.write("ok")
-        self.assertTrue(os.path.exists(os.path.join(upper, "new-file")), "writes land in STATE")
-        moved = [os.path.join(r, f) for r, _, fs in os.walk(quarantine) for f in fs]
-        self.assertEqual(len(moved), 1)
-        self.assertTrue(moved[0].endswith("steamos.service"))
-        self.assertTrue(mounts.mount_writable(target), "second call is a no-op")
-
     def test_modules_overlay(self):
         target = self.ro_dir({"6.11.11-valve/modules.dep": ""})
         kver = "9.9.9-eac"
