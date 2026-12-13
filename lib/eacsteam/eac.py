@@ -29,8 +29,11 @@ builds a systemd-sysext image, /var/lib/extensions/easyanticheat_eos.raw
 /usr/local/bin/easyanticheat_eos and the units easyanticheat_eos.{socket,service}
 (socket-activated; the service only runs while a protected game does). Users
 are authorized by files in /var/lib/easyanticheat_eos/authorizedusers/<uid>.
-The setup runs `systemd-sysext refresh`, which re-mounts /usr; on the EAC entry
-eacsteam then mounts its EAC-boot overlays again (mounts.eac_boot_setup).
+The setup runs `systemd-sysext refresh`, which re-mounts /usr: an overlay mounted on
+the old /usr stays on top and hides the new units (seen on the device: socket "not
+found"), so eacsteam takes its writable /usr overlays off first (they're off by
+default now) and checks its modules overlay afterwards. The socket is static,
+pulled in by a sockets.target.d drop-in inside the image.
 Revert: `easyanticheat_eos uninstall standalone`. Facts from the setup's own
 help text and strings (2026-12-13); not yet run on a device.
 """
@@ -139,17 +142,29 @@ def install_standalone(actions):
     actions.do(f"download Epic's EAC service setup from {SETUP_URL}",
                lambda: holder.__setitem__("p", _fetch_setup()))
     setup = holder.get("p", "<downloaded setup>")
+    if mounts.booted_entry() == "eac":
+        actions.do("take eacsteam's writable /usr overlays off this boot, if mounted (they would hide "
+                   "the units the setup merges)", mounts.unmount_writable)
+
+    def run_setup():
+        r = run([holder["p"], "install", "standalone", f"--uid={uid}"], check=False, capture=False)
+        if r.returncode != 0:
+            warn(f"Epic's setup exited with {r.returncode}; checking what it managed to install")
+
     actions.do("install Easy Anti-Cheat's service for every game (on SteamOS: a systemd-sysext image in "
                f"{os.path.dirname(SYSEXT_IMAGE)}, then `systemd-sysext refresh`)\n"
-               f"      $ {setup} install standalone --uid={uid}",
-               lambda: run([holder["p"], "install", "standalone", f"--uid={uid}"], capture=False))
-    if mounts.booted_entry() == "eac":
-        actions.do("mount eacsteam's EAC-boot overlays again (the sysext refresh re-mounted /usr)",
-                   mounts.eac_boot_setup)
+               f"      $ {setup} install standalone --uid={uid}", run_setup)
+    actions.do("make sure Bazzite's modules are still mounted and systemd sees the new units",
+               mounts.after_sysext_refresh)
+    # The socket is static: the image's sockets.target.d drop-in pulls it in at every boot
+    # (nothing in /etc, so SteamOS updates can't drop it). Just start it for this boot.
+    actions.cmd(["systemctl", "start", "easyanticheat_eos.socket"],
+                "start EAC's socket now (the service itself starts with a protected game)")
     if actions.apply:
         st = status()
-        if not st["standalone"]:
-            raise Error("the setup finished but no Easy Anti-Cheat service is visible; see its output above")
+        if not st["standalone"] or not st["user_authorized"]:
+            raise Error("Easy Anti-Cheat's service isn't fully installed; see the setup's output above and "
+                        "/home/deck/.cache/com.epicgames.easyanticheat/service.log")
         log("Easy Anti-Cheat's service is installed; it starts by itself when a protected game launches")
         return st
     return status()
@@ -164,8 +179,8 @@ def uninstall_standalone(actions):
                    lambda: holder.__setitem__("p", _fetch_setup()))
         actions.cmd([holder.get("p", "<downloaded setup>"), "uninstall", "standalone"],
                     "uninstall Easy Anti-Cheat's standalone service")
-    if mounts.booted_entry() == "eac":
-        actions.do("mount eacsteam's EAC-boot overlays again", mounts.eac_boot_setup)
+    actions.do("make sure Bazzite's modules are still mounted and systemd is up to date",
+               mounts.after_sysext_refresh)
 
 
 def rule_text(user, expires_ms):

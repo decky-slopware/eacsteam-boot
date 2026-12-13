@@ -53,8 +53,13 @@ DEFAULT_CONFIG = {
     # (SteamOS mounts /etc as overlayfs inside the initramfs; /esp is vfat).
     "EARLY_MODULES": "overlay vfat fat nls_cp437 nls_iso8859_1 nls_ascii nls_utf8 "
                      "nvme nvme_core ext4 btrfs zram loop",
-    # Directories the EAC installer must be able to write (EAC setup error 4).
-    "WRITABLE_DIRS": "/usr/lib/systemd/system /usr/local/bin",
+    # Directories made writable on the EAC entry (overlay, changes kept in STATE). Empty by
+    # default: Epic's EAC setup builds a systemd-sysext image on SteamOS instead of writing
+    # to /usr, and an overlay here would hide the units of extensions merged later (it did:
+    # easyanticheat_eos.socket "not found" after the setup's sysext refresh). The old
+    # launcher route (`eac install --via-launcher`) may still need
+    # "/usr/lib/systemd/system /usr/local/bin".
+    "WRITABLE_DIRS": "",
     # Universal Blue kmods to include with Bazzite kernels.
     "BAZZITE_EXTRA_KMODS": "xone xpadneo v4l2loopback vhba",
     # Extra kernel arguments for the EAC entry only (after the required ones).

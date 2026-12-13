@@ -237,6 +237,13 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   which fails verification: does the firmware fall through to Boot0001 or stop? Same question
   for every cold boot with SB on in factory mode — affects daily use; may need a maintainer
   decision on the "never first in BootOrder" rule while SB is on.
+- EAC standalone install on the device (EAC entry): setup built + merged the image ("Using
+  extensions 'easyanticheat_eos.raw', 'inputplumber'"), then "Failed to start
+  easyanticheat_eos.socket: Unit not found" (exit 15): eacsteam's writable overlay on
+  /usr/lib/systemd/system (mounted on the old /usr) stayed on top and hid the new units.
+  umount of the two writable overlays + daemon-reload → socket "active (listening)", static
+  (no [Install]; pulled in by sockets.target.d drop-in). Fix: WRITABLE_DIRS default empty;
+  eac install unmounts them first, then mounts.after_sysext_refresh + `systemctl start` socket.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

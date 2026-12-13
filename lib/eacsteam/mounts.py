@@ -177,6 +177,31 @@ def eac_boot_setup():
     manage_added_units()
 
 
+OLD_WRITABLE_DIRS = ("/usr/lib/systemd/system", "/usr/local/bin")
+
+
+def unmount_writable():
+    """Take eacsteam's writable /usr overlays off this boot (their changes stay in STATE).
+    Needed before a sysext refresh: an overlay mounted on the old /usr stays on top of the
+    new one and hides what the refresh merged."""
+    cfg = load_config()
+    for d in sorted(set(OLD_WRITABLE_DIRS) | set(cfg["WRITABLE_DIRS"].split())):
+        while _is_overlay_mounted(d):
+            r = run(["umount", d], check=False)
+            if r.returncode != 0:
+                warn(f"couldn't unmount eacsteam's overlay on {d}: {(r.stderr or '').strip()}")
+                break
+            log(f"took eacsteam's writable overlay off {d}")
+
+
+def after_sysext_refresh():
+    """After something ran `systemd-sysext refresh` on the EAC entry: make sure the vendor
+    modules are still visible, and that systemd sees the merged units."""
+    if booted_entry() == "eac":
+        mount_modules(os.uname().release)
+    run(["systemctl", "daemon-reload"], check=False)
+
+
 def manage_added_units():
     """Start units EAC installed (they live in our overlay's upper dir), and keep
     them enabled: their enable symlinks sit in /etc, which a SteamOS update may
