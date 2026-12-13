@@ -167,8 +167,8 @@ def cmd_kernels(args):
 
 def warn_trust(kid):
     meta = artifacts.kernel_meta(kid)
-    if meta["trust"] == "mok" and not mok.is_enrolled(open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"),
-                                                           "rb").read()):
+    if meta["trust"] == "mok" and mok.is_enrolled(open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"),
+                                                       "rb").read()) is False:
         warn(f"{kid} needs its vendor's MOK enrolled: run `sudo eacsteam sb mok-enroll`")
     if meta["trust"] == "db" and not secureboot.status()["cachyos_ca_enrolled"]:
         warn(f"{kid} needs the CachyOS EAC CA in db: enroll keys with `sudo eacsteam sb enroll --with-cachyos-ca`")
@@ -494,10 +494,16 @@ def cmd_setup(args):
         if meta["trust"] == "mok":
             step("4. Trust the kernel vendor's key (MOK)")
             cert = open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), "rb").read()
-            if mok.is_enrolled(cert):
+            known = mok.is_enrolled(cert)
+            if known:
                 log("already trusted")
             elif mok.pending():
                 print(MOK_HOWTO)
+                return
+            elif known is None:
+                # Booted via Valve's loader: shim didn't run, so MokListRT doesn't
+                # exist. Decide on a boot through shim instead of re-queueing blindly.
+                print(MOK_VERIFY_HOWTO)
                 return
             else:
                 mok.request_enroll(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), acts)
@@ -578,6 +584,15 @@ A blue "Shim UEFI key management" screen appears once.
   * Type the password you just set, then choose "Reboot".
 Back in SteamOS, run `sudo eacsteam setup --apply` again.
 (If you miss the screen nothing breaks: run `sudo eacsteam sb mok-enroll --apply` and reboot again.)
+"""
+
+MOK_VERIFY_HOWTO = """
+This boot started through Valve's loader, not shim, so the enrolled Machine Owner Keys can't
+be read from here (if you just confirmed the key on the blue screen, that's expected).
+Boot the eacsteam entry once (Secure Boot is still off, so this is safe) and run setup there:
+    sudo eacsteam boot eac --reboot
+    sudo eacsteam setup --apply        (after the reboot)
+If the key turns out not to be trusted there, setup simply asks for a new request.
 """
 
 SETUP_MODE_HOWTO = """

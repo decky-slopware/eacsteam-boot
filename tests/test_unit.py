@@ -429,3 +429,18 @@ class KeyMode(unittest.TestCase):
             s.key_mode({"SB_KEYS": "factory"}, "db", self.sb(ms))
         with self.assertRaises(s.Error):
             s.key_mode({"SB_KEYS": "factory"}, "mok", self.sb(["ASUSTeK x"]))
+
+
+class MokVisibility(unittest.TestCase):
+    """Without shim in the boot chain there's no MokListRT: enrollment is unknown, not False."""
+    def test_unknown_without_shim(self):
+        from unittest import mock
+        from eacsteam import mok
+        with mock.patch.object(mok, "enrolled_certs", return_value=[]), \
+                mock.patch.object(mok, "list_visible", return_value=False):
+            self.assertIsNone(mok.is_enrolled(b"cert"))
+        with mock.patch.object(mok, "enrolled_certs", return_value=[]), \
+                mock.patch.object(mok, "list_visible", return_value=True):
+            self.assertIs(mok.is_enrolled(b"cert"), False)
+        with mock.patch.object(mok, "enrolled_certs", return_value=[b"cert"]):
+            self.assertIs(mok.is_enrolled(b"cert"), True)

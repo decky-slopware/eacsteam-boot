@@ -37,8 +37,19 @@ def enrolled_certs():
     return efi.certs_in(data or b"")
 
 
+def list_visible():
+    """MokListRT only exists when this boot went through shim (shim mirrors the
+    boot-time-only MokList into it). Booted via Valve's loader, the enrolled MOKs
+    can't be read at all."""
+    return (os.path.exists(f"{efi.MOK_VARIABLES}/MokListRT")
+            or efi.efivar("MokListRT", efi.SHIM_GUID) is not None)
+
+
 def is_enrolled(cert):
-    return cert in enrolled_certs()
+    """True/False, or None when it can't be known from this boot (no shim)."""
+    if cert in enrolled_certs():
+        return True
+    return False if list_visible() else None
 
 
 def pending():

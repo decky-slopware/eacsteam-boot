@@ -171,6 +171,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   battery). SimpleDeckyTDP 1.0.8 prefers asus-armoury and caps the slider at ppt_pl1_spl's
   max (30 W; armoury's limits are likely AC/DC dependent — unverified). Works; >30 W not
   needed on battery. Left as is.
+- MOK enrolled via MokManager on the Ally (eacsteam's own MokNew/MokAuth, no mokutil). After
+  the reboot SteamOS came up through Valve's loader: MokNew/MokAuth gone, but no MokListRT
+  (shim only creates it when it's in the chain) → setup thought "not enrolled" and asked to
+  queue again. Fix: mok.is_enrolled() → None when MokListRT isn't visible; setup then says to
+  boot the eacsteam entry and re-run (MOK_VERIFY_HOWTO) instead of re-queueing.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
