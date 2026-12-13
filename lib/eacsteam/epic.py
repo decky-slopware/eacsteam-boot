@@ -143,6 +143,21 @@ APP={app}
 if ! command -v fusermount >/dev/null 2>&1 && ! command -v fusermount3 >/dev/null 2>&1; then
   export APPIMAGE_EXTRACT_AND_RUN=1
 fi
+# The launcher keeps its sign-in in the Secret Service (KWallet on SteamOS). Plasma starts
+# it in Desktop Mode; Game Mode doesn't, so the launcher would look signed out there.
+# Start KWallet's daemon if nothing owns org.freedesktop.secrets (unverified on device).
+has_secrets() {{
+  busctl --user status org.freedesktop.secrets >/dev/null 2>&1
+}}
+if ! has_secrets; then
+  for d in ksecretd kwalletd6 kwalletd5; do
+    if command -v "$d" >/dev/null 2>&1; then
+      ( setsid "$d" >/dev/null 2>&1 & )
+      for _ in $(seq 30); do has_secrets && break; sleep 0.1; done
+      break
+    fi
+  done
+fi
 exec "$APP" "$@"
 """
 

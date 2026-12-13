@@ -185,6 +185,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   (gamescope only shows Steam-started apps). Setup step 7 now only installs the launcher and
   says: add to Steam (plugin), install Fortnite, then `eac install` (15-min window is far
   shorter than a Fortnite download). eac.install skips the hidden launch when gamescope runs.
+- EGL sign-in not remembered in Game Mode (fine in Desktop Mode). EGL binary strings: tokens
+  in the Secret Service via the `keyring` crate ("Secret Service may be unavailable",
+  com.epicgames.eglv2/tokens/v1/). Device has ~/.local/share/kwalletd/kdewallet.kwl. Game
+  Mode starts no KWallet → egl.sh now starts ksecretd/kwalletd6/kwalletd5 when nothing owns
+  org.freedesktop.secrets. Unverified: whether the wallet opens without a prompt there.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
