@@ -26,6 +26,12 @@ def q(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 
+def dev_path(var, path):
+    """'($var)/path' for grub: double-quoted so $var expands; the path itself is escaped."""
+    esc = "".join("\\" + c if c in '"\\$`' else c for c in path)
+    return f'"(${var}){esc}"'
+
+
 def esp_stub(home_uuid, state_rel):
     """The ESP's grub.cfg. If /home or the menu is missing, it shows a minimal
     menu instead of failing, and 'Back to firmware' always works."""
@@ -71,8 +77,8 @@ def menu(entries, default_id, timeout, state_rel, home_uuid):
         for u, var in uuids.items():
             out.append(f"  search --no-floppy --fs-uuid --set=es_{var} {u}")
         out.append(f"  echo {q('Loading ' + e['title'] + ' ...')}")
-        out.append("  linux " + q(f"($es_k){e['kernel']}") + "".join(" " + q(a) for a in e["args"]))
-        out.append("  initrd" + "".join(" " + q(f"($es_{uuids[u]}){p}") for u, p in e["initrds"]))
+        out.append("  linux " + dev_path("es_k", e["kernel"]) + "".join(" " + q(a) for a in e["args"]))
+        out.append("  initrd" + "".join(" " + dev_path(f"es_{uuids[u]}", p) for u, p in e["initrds"]))
         out.append("}")
         out.append("")
     out += [

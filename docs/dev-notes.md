@@ -109,3 +109,7 @@ Global: --json (for the Decky backend), -q. Write commands are dry runs unless -
 - Bugs the unit tests caught: grub word-splits unquoted `$var` (now `steamos._words`); `($root)`
   was treated as an unknown variable. Generated grub configs must never `insmod` (no disk
   modules under SB) — asserted by a test.
+- VM test (tests/vm/run.py) proved: OVMF SB + MS keys → Fedora shim → Fedora grub → ESP stub →
+  `search --fs-uuid` + `configfile` of the menu on ext4 /home → menu shows. Works.
+- Bug the VM test caught: grub does NOT expand variables inside single quotes, so device paths
+  must be double-quoted (`bootcfg.dev_path`). Also: `sgdisk -q` silently writes no table here.

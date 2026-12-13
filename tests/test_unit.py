@@ -92,7 +92,10 @@ class Menu(unittest.TestCase):
         self.assertIn("menuentry 'SteamOS EAC - it'\\''s (image A)' --id eac {", m)
         self.assertIn("search --no-floppy --fs-uuid --set=es_k H", m)
         self.assertIn("search --no-floppy --fs-uuid --set=es_i1 E", m)
-        self.assertIn("initrd '($es_i1)/boot/initramfs.img' '($es_k)/.eacsteam/addon.cpio'", m)
+        # double quotes: grub doesn't expand variables inside single quotes
+        self.assertIn('initrd "($es_i1)/boot/initramfs.img" "($es_k)/.eacsteam/addon.cpio"', m)
+        self.assertIn('linux "($es_k)/.eacsteam/store/kernels/k/vmlinuz"', m)
+        self.assertEqual(bootcfg.dev_path("v", '/a"$b'), '"($v)/a\\"\\$b"')
         self.assertIn("'a=b c'", m)
         self.assertNotIn("insmod", m)  # grub can't load modules from disk under Secure Boot
         self.assertIn("--id firmware", m)
