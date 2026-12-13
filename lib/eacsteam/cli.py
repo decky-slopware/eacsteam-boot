@@ -554,8 +554,7 @@ def cmd_setup(args):
         save_state(st)
         step("7. Epic Games Launcher and Easy Anti-Cheat")
         epic.install(acts)
-        eac.install(acts, launch=True)
-        print("Tip: the Decky plugin can add the launcher and Fortnite to your Steam library.")
+        print(EPIC_NEXT)
 
 
 def setup_preview(cfg):
@@ -610,6 +609,17 @@ Boot the eacsteam entry once (Secure Boot is still off, so this is safe) and run
     sudo eacsteam boot eac --reboot
     sudo eacsteam setup --apply        (after the reboot)
 If the key turns out not to be trusted there, setup simply asks for a new request.
+"""
+
+EPIC_NEXT = """
+Next:
+  1. Add the launcher and Fortnite to Steam: Decky plugin > "Add launcher and Fortnite to Steam"
+     (apps started from a terminal don't show up in Game Mode).
+  2. Start the Epic Games Launcher from Steam, sign in, and install Fortnite.
+  3. When Fortnite is installed: Decky plugin > "Install Easy Anti-Cheat", or
+         sudo eacsteam eac install --apply
+     then start Fortnite from Steam within 15 minutes. Its first start installs Easy Anti-Cheat
+     without a password prompt; eacsteam then enables the service and keeps it enabled.
 """
 
 SETUP_MODE_HOWTO = """

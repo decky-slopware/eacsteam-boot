@@ -181,6 +181,10 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   chain shim -> grub -> kernel, Bazzite 7.2.9 signed 'Universal Blue', MOKs fedoraca + ublue.
   IOMMU: 1/28 groups passthrough (0000:64:00.0), accepted as handheld (chassis 30).
   Next: step 7 (Epic launcher + EAC install) on the device.
+- Step 7 first run: launcher started via `systemd-run --user` was invisible in Game Mode
+  (gamescope only shows Steam-started apps). Setup step 7 now only installs the launcher and
+  says: add to Steam (plugin), install Fortnite, then `eac install` (15-min window is far
+  shorter than a Fortnite download). eac.install skips the hidden launch when gamescope runs.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

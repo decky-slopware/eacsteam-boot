@@ -155,12 +155,21 @@ def install(actions, minutes=WINDOW_MIN, launch=True, watch=True):
         actions.cmd(["systemd-run", "--unit=eacsteam-eac-watch", "--collect", os.path.join(STATE, "bin", "eacsteam"),
                      "eac", "wait", "--timeout", str(minutes * 60)],
                     "watch for Easy Anti-Cheat's service, then close the window and enable it")
-    if launch:
+    if launch and game_mode_running():
+        log("Game Mode is running: apps started from here stay invisible there, so start Fortnite "
+            "from Steam now (Decky plugin: 'Add launcher and Fortnite to Steam')")
+    elif launch:
         launch_fortnite(actions)
     if actions.apply:
         print(f"\nNow sign in to the Epic launcher if asked, and start Fortnite (installing it first if needed).\n"
               f"Easy Anti-Cheat installs without a password prompt for the next {minutes} minutes.")
     return status()
+
+
+def game_mode_running():
+    """gamescope only shows windows of apps Steam started."""
+    return run(["pgrep", "-x", "gamescope-wl"], check=False).returncode == 0 or \
+        run(["pgrep", "-x", "gamescope"], check=False).returncode == 0
 
 
 def wait(timeout=WINDOW_MIN * 60):
