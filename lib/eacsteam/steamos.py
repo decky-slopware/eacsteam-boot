@@ -110,10 +110,25 @@ def _rauc_idle():
     return not m or m.group(1) == "idle"
 
 
+AUTOMOUNTS = ("/efi", "/esp", "/boot", "/boot/efi")
+
+
+def _trigger_automounts():
+    """SteamOS mounts /efi (the booted efi-X) and /esp through systemd
+    automount. Touch them so the real mount shows up in mountinfo and gets
+    reused instead of mounting the same partition a second time."""
+    from .common import mountinfo
+    for m in mountinfo():
+        if m["fstype"] == "autofs" and m["mountpoint"] in AUTOMOUNTS:
+            with contextlib.suppress(OSError):
+                os.listdir(m["mountpoint"])
+
+
 @contextlib.contextmanager
 def mounted_ro(dev, fstype, name):
     """Yield a path where `dev` is visible: an existing mount, or a temporary
     read-only one under /run/eacsteam/mnt (unmounted on exit)."""
+    _trigger_automounts()
     existing = mounted_at(dev)
     if existing:
         yield existing[0]
@@ -127,6 +142,14 @@ def mounted_ro(dev, fstype, name):
     if p.returncode != 0 and fstype == "btrfs":
         p = run(["mount", "-t", fstype, "-o", "ro,nodev,nosuid,noexec", dev, target], check=False)
     if p.returncode != 0:
+        # Mounted meanwhile (e.g. by an automount) -> a second, ro mount of the
+        # same vfat is refused ("would change RO state"); use the existing one.
+        existing = mounted_at(dev)
+        with contextlib.suppress(OSError):
+            os.rmdir(target)
+        if existing:
+            yield existing[0]
+            return
         raise Error(f"can't mount {dev} read-only: {(p.stderr or p.stdout).strip()}")
     try:
         yield target
@@ -264,12 +287,12 @@ def parse_grub_cfg(text):
         if not line or line.startswith("#"):
             continue
         if cur is None:
-            m = re.match(r"^set\s+(\w+)=(.*)$", line)
+            m = re.match(r"^(?:set\s+)?(\w+)=(.*)$", line)
             if m and depth == 0:
                 val = _split(m.group(2))
                 variables[m.group(1)] = val[0] if val else ""
                 continue
-            if line.startswith("menuentry"):
+            if line.startswith("menuentry") and depth == 0:
                 title = _split(line.split("{", 1)[0])[1:2]
                 cur = {"title": title[0] if title else "", "lines": []}
                 depth = line.count("{") - line.count("}")
@@ -290,13 +313,22 @@ def parse_grub_cfg(text):
         raise Error("no menuentry found in Valve's grub.cfg")
     entry = next((e for e in entries if "steamos" in e["title"].lower()), entries[0])
 
-    res = {"title": entry["title"], "kernel": None, "args": [], "initrds": [], "root_search": None}
+    res = {"title": entry["title"], "kernel": None, "args": [], "initrds": [], "root_search": None,
+           "steamenv": False}
     local = dict(variables)
     for line in entry["lines"]:
         tok = _split(line)
         if not tok:
             continue
         cmd = tok[0]
+        steamenv = False
+        if cmd == "steamenv_boot" and len(tok) >= 2:
+            # Valve's grub module: `steamenv_boot linux ...` boots like `linux`
+            # but rewrites the command line (see _steamenv_args).
+            steamenv = True
+            tok = tok[1:]
+            line = line.split(None, 1)[1]
+            cmd = tok[0]
         if cmd == "set" and len(tok) >= 2 and "=" in tok[1]:
             k, v = tok[1].split("=", 1)
             local[k] = v
@@ -307,7 +339,8 @@ def parse_grub_cfg(text):
                 raise Error("linux line without a kernel in Valve's grub.cfg")
             w = _words(line, local, "the kernel command line")
             res["kernel"] = w[1]
-            res["args"] = w[2:]
+            res["args"] = _steamenv_args(w[2:], local) if steamenv else w[2:]
+            res["steamenv"] = steamenv
         elif cmd in ("initrd", "initrdefi"):
             res["initrds"] = _words(line, local, "the initrd path")[1:]
     if not res["kernel"]:
@@ -320,6 +353,38 @@ def parse_grub_cfg(text):
     res["kernel"] = re.sub(r"^\(\$?root\)", "", res["kernel"])
     res["initrds"] = [re.sub(r"^\(\$?root\)", "", p) for p in res["initrds"]]
     return res
+
+
+def _steamenv_args(args, variables):
+    """What Valve's `steamenv_boot` does to the command line, as observed on
+    SteamOS 3.7-3.10 (the module's source isn't published, so this is
+    reconstructed from grub.cfg and /proc/cmdline): the verbosity words of
+    $steamenv_quiet are moved to the end (or replaced by $steamenv_noisy when
+    $steamenv_verbosity asks for it). It also appends steamos.efi=PARTUUID=<the
+    efi-X partition grub ran from>; that one is added by slot_boot_info, since
+    eacsteam's grub runs from the ESP instead.
+    """
+    quiet = variables.get("steamenv_quiet", "").split()
+    noisy = variables.get("steamenv_noisy", "").split()
+    verbose = variables.get("steamenv_verbosity", "") not in ("", "quiet")
+    tail = noisy if verbose and noisy else quiet
+    drop = set(quiet) | set(noisy)
+    return [a for a in args if a not in drop] + tail
+
+
+def partuuid(dev):
+    """GPT partition UUID of block device dev (lowercase), or None."""
+    d = "/dev/disk/by-partuuid"
+    real = os.path.realpath(dev)
+    if os.path.isdir(d):
+        for name in os.listdir(d):
+            if os.path.realpath(os.path.join(d, name)) == real:
+                return name.lower()
+    if have("blkid"):
+        p = run(["blkid", "-s", "PARTUUID", "-o", "value", real], check=False)
+        if p.returncode == 0 and p.stdout.strip():
+            return p.stdout.strip().lower()
+    return None
 
 
 def _fs_label(dev):
@@ -345,6 +410,8 @@ def _resolve_root(search, candidates, file_exists):
     for tok in search:
         if tok in ("--fs-uuid", "-u"):
             kind = "uuid"
+        elif tok == "--part-uuid":
+            kind = "partuuid"
         elif tok in ("--label", "-l"):
             kind = "label"
         elif tok in ("--file", "-f"):
@@ -356,7 +423,9 @@ def _resolve_root(search, candidates, file_exists):
     if value is None:
         raise Error(f"can't understand Valve's grub search line: {' '.join(search)}")
     for name, (dev, uuid) in candidates.items():
-        if kind == "uuid" and uuid.lower() == value.lower():
+        if kind == "uuid" and uuid and uuid.lower() == value.lower():
+            return name
+        if kind == "partuuid" and (partuuid(dev) or "") == value.lower():
             return name
         if kind == "label" and _fs_label(dev) == value:
             return name
@@ -397,6 +466,12 @@ def slot_boot_info(slot, need_files=True):
             return os.path.isfile(os.path.join(mnt(name), path.lstrip("/")))
 
         where = _resolve_root(info["root_search"], candidates, exists)
+        if info["steamenv"] and not any(a.startswith("steamos.efi=") for a in info["args"]):
+            efi_pu = partuuid(devs["efi"])
+            if not efi_pu:
+                raise Error(f"can't read the PARTUUID of image {slot}'s efi partition "
+                            f"({devs['efi']}); SteamOS needs it as steamos.efi=")
+            info["args"].append(f"steamos.efi=PARTUUID={efi_pu}")
         files = [info["kernel"], *info["initrds"]]
         if need_files:
             missing = [p for p in files if not exists(where, p)]

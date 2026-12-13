@@ -5,7 +5,10 @@ Description=eacsteam: EAC boot setup (vendor modules, writable EAC dirs)
 DefaultDependencies=no
 ConditionKernelCommandLine=eacsteam.boot=eac
 RequiresMountsFor=@STATE@
-After=local-fs.target systemd-udevd.service
+# systemd-sysext merges its overlay over /usr; mounting before it would hide ours.
+# PartOf: if systemd-sysext.service is restarted (re-merge), re-run this too.
+After=local-fs.target systemd-udevd.service systemd-sysext.service
+PartOf=systemd-sysext.service
 Before=sysinit.target systemd-tmpfiles-setup.service
 Conflicts=shutdown.target
 

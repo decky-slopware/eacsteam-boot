@@ -34,25 +34,35 @@ try df -h /esp /efi /boot/efi /home /usr /etc /var /usr/local
 
 sec "ESP and efi-A/B contents"
 for m in /esp /efi /boot/efi; do
+  ls "$m" >/dev/null 2>&1   # trigger systemd automounts
   mountpoint -q "$m" 2>/dev/null && try find "$m" -maxdepth 4 -printf '%M %10s %p\n'
 done
 for slot in A B; do
   dev=/dev/disk/by-partlabel/efi-$slot
   [ -e "$dev" ] || continue
-  mnt=$(mktemp -d)
-  if mount -o ro,nodev,nosuid,noexec "$dev" "$mnt" 2>/dev/null; then
+  echo "== efi-$slot =="
+  # Reuse an existing (auto)mount: a second ro mount of a rw-mounted vfat is refused.
+  mnt=$(findmnt -nro TARGET --source "$(readlink -f "$dev")" 2>/dev/null | head -1)
+  tmp=""
+  if [ -z "$mnt" ]; then
+    tmp=$(mktemp -d)
+    if mount -o ro,nodev,nosuid,noexec "$dev" "$tmp" 2>/dev/null; then mnt=$tmp; else echo "(can't mount $dev read-only)"; fi
+  fi
+  if [ -n "$mnt" ]; then
     try find "$mnt" -maxdepth 4 -printf '%M %10s %p\n'
-    for c in "$mnt"/EFI/steamos/grub.cfg "$mnt"/EFI/SteamOS/grub.cfg; do [ -f "$c" ] && try cat "$c"; done
+    for c in "$mnt"/EFI/steamos/grub.cfg "$mnt"/EFI/SteamOS/grub.cfg; do [ -f "$c" ] && { try cat "$c"; break; }; done
     g="$mnt/EFI/steamos/grubx64.efi"
     if [ -f "$g" ]; then
       echo "-- Valve grub: signatures / sections / shim_lock --"
       have sbverify && try sbverify --list "$g"
       have objdump && try objdump -h "$g"
-      strings -n 6 "$g" | grep -iE 'shim_lock|verify|prefix|^/EFI|lockdown' | sort -u | head -40
+      strings -n 6 "$g" | grep -iE 'shim_lock|verify|prefix|^/EFI|lockdown|steamenv' | sort -u | head -40
     fi
-    umount "$mnt"
   fi
-  rmdir "$mnt"
+  if [ -n "$tmp" ]; then
+    [ "$mnt" = "$tmp" ] && umount "$tmp"
+    rmdir "$tmp"
+  fi
 done
 
 sec "boot entries"

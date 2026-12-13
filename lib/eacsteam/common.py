@@ -374,6 +374,9 @@ def esp_path():
         return override
     for cand in ("/esp", "/boot/efi", "/efi"):
         if os.path.ismount(cand):
+            # SteamOS automounts /esp: touching it replaces the autofs entry with vfat.
+            with contextlib.suppress(OSError):
+                os.listdir(cand)
             m = mount_of(cand)
             if m["fstype"] == "vfat" and _is_esp_device(m["source"]):
                 return cand

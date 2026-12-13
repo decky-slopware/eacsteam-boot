@@ -259,3 +259,57 @@ class Eac(unittest.TestCase):
             self.assertTrue(self.eac.wait(5))
         self.assertFalse(os.path.exists(self.rule), "window closed once EAC appeared")
         self.assertIn(["systemctl", "enable", "--now", "easyanticheat_eos.service"], calls)
+
+
+class RealSteamOSGrub(unittest.TestCase):
+    """Valve's grub.cfg as shipped on SteamOS 3.10 (ROG Ally X), partition
+    UUIDs replaced. Uses Valve's `steamenv_boot linux` and `search --part-uuid`."""
+
+    ROOTFS = "11111111-2222-4333-8444-555555555555"
+    # /proc/cmdline that Valve's grub produced on the device (minus BOOT_IMAGE, steamos.efi)
+    CMDLINE = ("console=tty1 rd.luks=0 rd.lvm=0 rd.md=0 rd.dm=0 rd.systemd.gpt_auto=no log_buf_len=4M "
+               "amd_iommu=off amdgpu.lockup_timeout=5000,10000,10000,5000 ttm.pages_min=2097152 "
+               "amdgpu.sched_hw_submission=4 amdgpu.dcdebugmask=0x60000 audit=0 fsck.mode=auto "
+               "fsck.repair=preen loglevel=3 splash quiet plymouth.ignore-serial-consoles fbcon=vc:4-6")
+
+    def setUp(self):
+        with open(os.path.join(HERE, "fixtures", "steamos-3.10-grub.cfg")) as f:
+            self.info = steamos.parse_grub_cfg(f.read())
+
+    def test_entry(self):
+        i = self.info
+        self.assertEqual(i["title"], "SteamOS")
+        self.assertTrue(i["steamenv"])
+        self.assertEqual(i["kernel"], "/boot/vmlinuz-linux-neptune-73")
+        self.assertEqual(i["initrds"], ["/boot/amd-ucode.img", "/boot/initramfs-linux-neptune-73.img"])
+
+    def test_args_match_real_cmdline(self):
+        self.assertEqual(" ".join(self.info["args"]), self.CMDLINE)
+
+    def test_part_uuid_root(self):
+        from unittest import mock
+        cands = {"efi": ("/dev/efi", "AAAA-BBBB"), "rootfs": ("/dev/root", "fs-uuid")}
+        pu = {"/dev/efi": "99999999-0000-4000-8000-000000000000", "/dev/root": self.ROOTFS}
+        with mock.patch.object(steamos, "partuuid", lambda d: pu[d]):
+            self.assertEqual(steamos._resolve_root(self.info["root_search"], cands, None), "rootfs")
+            with self.assertRaises(steamos.Error):
+                steamos._resolve_root(["--part-uuid", "--set=root", "deadbeef"], cands, None)
+
+    def test_eac_args_keep_steamos_efi(self):
+        args = self.info["args"] + ["steamos.efi=PARTUUID=99999999-0000-4000-8000-000000000000"]
+        out = bootcfg.eac_args(args, "lockdown,capability,landlock,yama,bpf", ["asus_wmi"])
+        self.assertIn("steamos.efi=PARTUUID=99999999-0000-4000-8000-000000000000", out)
+        self.assertIn("lockdown=integrity", out)
+        self.assertNotIn("amd_iommu=off", out)
+        self.assertIn("eacsteam.boot=sb", bootcfg.sb_args(args))
+        self.assertIn("steamos.efi=PARTUUID=99999999-0000-4000-8000-000000000000", bootcfg.sb_args(args))
+
+    def test_noisy_verbosity(self):
+        args = steamos._steamenv_args(["a", "quiet", "b"], {
+            "steamenv_quiet": "quiet splash", "steamenv_noisy": "loglevel=5", "steamenv_verbosity": "noisy"})
+        self.assertEqual(args, ["a", "b", "loglevel=5"])
+
+    def test_submenu_entries_not_picked_over_top_level(self):
+        cfg = ("submenu 'Advanced' {\n menuentry 'SteamOS, old' {\n  linux /old\n  initrd /oldi\n }\n}\n"
+               "menuentry 'SteamOS' {\n linux /new a\n initrd /newi\n}\n")
+        self.assertEqual(steamos.parse_grub_cfg(cfg)["kernel"], "/new")

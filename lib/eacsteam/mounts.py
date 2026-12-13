@@ -27,7 +27,7 @@ import shutil
 import time
 
 from . import artifacts
-from .common import (STATE, CMDLINE_MARKER, Error, is_readonly_mount, load_config, load_state, log, read_text,
+from .common import (STATE, CMDLINE_MARKER, Error, load_config, load_state, log, read_text,
                      run, save_state, warn)
 
 
@@ -48,8 +48,14 @@ def overlay_dirs(target):
 
 
 def _is_overlay_mounted(target):
+    """True if eacsteam's own overlay is the top mount on target (not e.g. the
+    systemd-sysext overlay on /usr, which is read-only)."""
     from .common import mountinfo
-    return any(m["mountpoint"] == target and m["fstype"] == "overlay" for m in mountinfo())
+    top = None
+    for m in mountinfo():
+        if m["mountpoint"] == target:
+            top = m   # later entries are stacked on top
+    return bool(top and top["fstype"] == "overlay" and top["source"].startswith("eacsteam-"))
 
 
 def _prune_upper(upper, lower, quarantine):
@@ -90,8 +96,12 @@ def mount_writable(target):
     if not os.path.isdir(target):
         warn(f"{target} doesn't exist on this SteamOS image; can't make it writable")
         return False
-    if _is_overlay_mounted(target) or not is_readonly_mount(target):
-        log(f"{target} is already writable")
+    # Always overlay, whatever the mount flags say: SteamOS's rootfs is a btrfs
+    # read-only snapshot under a systemd-sysext overlay, and either can look
+    # "rw" in mountinfo. Files written there would also vanish on the next A/B
+    # update; the upper dir in STATE survives.
+    if _is_overlay_mounted(target):
+        log(f"{target} is already writable (eacsteam overlay)")
         return True
     upper, work, quarantine = overlay_dirs(target)
     os.makedirs(upper, mode=0o755, exist_ok=True)

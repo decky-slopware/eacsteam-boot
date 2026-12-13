@@ -47,13 +47,21 @@ MODULE_SIG_FORCE, zstd modules, nvme/vfat/overlay as modules, **no hid-asus-ally
 On Epic's tested list but not on the October key list.
 
 ## SteamOS layout
-esp (64M vfat), efi-A/B (32M vfat), rootfs-A/B (btrfs ro), var-A/B (ext4), home (ext4).
+Verified on the Ally X (SteamOS 3.10.1, docs/recon.md): esp 256M vfat (/esp automount),
+efi-A/B 64M vfat (booted one rw at /efi, automount), rootfs-A/B btrfs ro, var-A/B ext4, home ext4.
+- /usr is a systemd-sysext overlay → eac-boot unit After=/PartOf= systemd-sysext.service.
+  Known gap: `systemd-sysext refresh` run by hand (not via the service) would hide our
+  submounts until `eacsteam eac-boot-setup` reruns (idempotent).
+- Mount flags lie (btrfs ro subvol looks rw) → mounts.mount_writable always overlays.
 - /etc is an overlay mounted in the initramfs (upper /var/lib/overlays/etc/upper).
-- steamcl → efi-X EFI/steamos/grubx64.efi → efi-X EFI/steamos/grub.cfg (no `search`, so
-  $root = efi-X) → kernel/initramfs.
+- steamcl → efi-X EFI/steamos/grubx64.efi → efi-X EFI/steamos/grub.cfg →
+  `search --part-uuid --set=root <rootfs-X>`; `steamenv_boot linux /boot/vmlinuz-linux-neptune-73`
+  → kernel/initramfs on rootfs-X:/boot. steamenv_boot moves $steamenv_quiet words to the end and
+  appends `steamos.efi=PARTUUID=<efi-X>`; steamos._steamenv_args + slot_boot_info reproduce it
+  (fixture tests/fixtures/steamos-3.10-grub.cfg, test RealSteamOSGrub).
 - `steamos-bootconf selected-image|this-image`; /dev/disk/by-partsets, by-partlabel.
 - Keep list (3.6+): /etc/atomic-update.conf.d/*.conf, one path per line; defaults
-  /usr/lib/rauc/atomic-update-keep.conf. Glob support unknown → list explicit paths.
+  /usr/lib/rauc/atomic-update-keep.conf. Globs `*`/`**` supported (verified).
 
 ## Design decisions
 - Initrd = Valve's initramfs for the slot (read by grub straight from the slot fs) + an
@@ -79,8 +87,7 @@ esp (64M vfat), efi-A/B (32M vfat), rootfs-A/B (btrfs ro), var-A/B (ext4), home 
 
 ## Unverified / open
 - Does `sbctl enroll-keys --partial db --microsoft` include the MS certs? (check with `--export esl`)
-- Does SteamOS's mkinitcpio initramfs honour `rd.modules-load=`? (fallback: modules.alias autoload)
-- Does the keep list accept globs?
+- steamenv_verbosity values other than ""/quiet: assumed to select $steamenv_noisy (module source unknown).
 - Valve's grub can't verify kernels under SB (assumed; never relied on).
 
 ## Test environment (cloud container)
@@ -93,7 +100,9 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - next: cli.py (setup wizard, status/check/kernels/boot/sb/eac-service/repair/uninstall), bin/eacsteam.
   Smoke-tested: --help, status, kernels available (no root/ESP needed for those).
 - recon.sh + docs/recon.md written (not yet run on the device; ask the maintainer to run it).
-- TODO: tests (unit + QEMU),
+- Recon from the device (SteamOS 3.10.1) → fixes: steamenv_boot/--part-uuid parsing, steamos.efi=,
+  automount triggering (/esp, /efi), sysext ordering, always-overlay. 23 unit tests OK.
+- (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
 ## CLI map (lib/eacsteam/cli.py)

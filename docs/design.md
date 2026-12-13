@@ -128,10 +128,11 @@ Keys and certificates EAC sees:
 
 ## Unknowns (to resolve on the device; see `docs/recon.md`)
 
-- Whether SteamOS's mkinitcpio initramfs honours `rd.modules-load=`. If not, the kernel autoloads
-  through modules.alias in the add-on, and the post-boot service loads the rest.
-- Whether the keep list accepts globs (we list explicit paths either way).
-- Whether the Ally X firmware exposes factory default variables and option ROMs (sbctl warns).
+- Resolved by the first device recon: the initramfs uses the systemd hook (`rd.modules-load=`
+  works), keep lists accept globs, the firmware has factory default key variables.
+- Whether the Ally X firmware has option ROMs that need Microsoft's UEFI CA (we keep it either way).
+- The exact behaviour of Valve's `steamenv_boot` grub module (source unpublished); reproduced from
+  grub.cfg + /proc/cmdline: quiet words last, `steamos.efi=PARTUUID=<efi-X>` appended.
 - How EAC reacts to the extra owner key in db. Epic documents custom db keys as acceptable;
   untested.
 - The exact files EAC's installer writes (they ship with the game). eacsteam recognises EAC by
