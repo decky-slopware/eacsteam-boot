@@ -4,9 +4,23 @@ A second boot entry for **stock SteamOS 3.x** (made for the ROG Ally X) that sta
 *same* SteamOS install on a signed kernel with Secure Boot. Easy Anti-Cheat's Linux v2
 checks, used by Fortnite for example, then pass. Your normal SteamOS entry keeps working.
 
-> Status: early. Unit-tested, and the whole Secure Boot chain is VM-tested (QEMU + OVMF + swtpm,
-> with the real Fedora shim/grub and the real Bazzite and CachyOS kernels). It has **not yet been
-> tested on a real Ally X**. Read the safety notes below before you start.
+## Status
+
+Early, but it runs on real hardware. On a ROG Ally X with stock SteamOS:
+
+* **Works:** the EAC entry boots Bazzite's kernel with Secure Boot on (factory keys plus Universal
+  Blue's MOK), and `eacsteam check` passes all 12 of Epic's published requirements. Game Mode comes
+  up in about the time stock takes, with the gamepad (InputPlumber), Wi-Fi, zram and TDP control
+  working. Easy Anti-Cheat's service installs through Epic's standalone setup.
+* **In progress:** Fortnite's first start found the command line missing `intel_iommu=on` (EAC
+  checks for it literally, even on AMD). That's fixed; retest pending.
+* **Not tried on the device yet:** the one-pass setup and the new Decky UI end to end, sleep and
+  wake, owner keys (the Valve-kernel Secure Boot entry), a SteamOS update while installed.
+* **Not for the Steam Deck** (see below).
+
+Unit tests cover the logic; the Secure Boot chain is also tested in QEMU + OVMF + swtpm with the
+real Fedora shim/grub and the real Bazzite and CachyOS kernels. Read the safety notes before you
+start.
 
 ## What it does
 
@@ -18,8 +32,10 @@ firmware ──► SteamOS (stock entry, untouched)
 ```
 
 * **Same SteamOS.** The EAC entry boots the A/B image that SteamOS itself selected, with
-  SteamOS's own initramfs and arguments. Only the kernel is swapped, and a few EAC
-  requirements are added (`lockdown=integrity`, kexec off, BPF LSM, IOMMU passthrough off).
+  SteamOS's own initramfs and arguments. Only the kernel is swapped, and EAC's requirements are
+  added (`lockdown=integrity`, `module.sig_enforce=1`, kexec off, BPF LSM,
+  `iommu.passthrough=0 intel_iommu=on`). The kernel's modules are laid over `/usr/lib/modules`
+  for that boot only.
 * **Follows SteamOS updates.** After an update, a systemd path unit and timer regenerate the
   menu for the newly selected image: the only file eacsteam rewrites on its own is that small
   menu (`EFI/eacsteam/menu.cfg` on the ESP).
@@ -31,10 +47,10 @@ firmware ──► SteamOS (stock entry, untouched)
 * **Never touches Valve's files.** steamcl, efi-A/B, the root filesystems and SteamOS's boot
   entry stay as they are. eacsteam adds one folder on the ESP (`EFI/eacsteam/`) and one firmware
   boot entry, placed *last* in the boot order.
-* **Secure Boot entry for the Valve kernel.** It boots a copy of Valve's kernel signed with
-  *your own* key, so you can run stock SteamOS with Secure Boot on. Off by default (it puts a new
-  ~15 MB signed copy on the ESP after every SteamOS update): set `SB_ENTRY=yes` in
-  `/home/.eacsteam/eacsteam.conf` to turn it on.
+* **Optional: your own Secure Boot keys.** With the factory keys, stock SteamOS needs Secure Boot
+  off. With your own keys, eacsteam signs a copy of Valve's kernel after every SteamOS update and
+  adds a "SteamOS, Valve kernel" entry, so you switch from the menu or the plugin with Secure Boot
+  always on (`sudo eacsteam sb use-own-keys --apply`, or the plugin's Advanced section).
 
 ### Kernels
 
@@ -49,33 +65,37 @@ firmware ──► SteamOS (stock entry, untouched)
 > step can leave SteamOS unable to start. `setup` refuses to run on one. eacsteam is tested on a
 > ROG Ally X.
 
-## Quick start
+## Install
+
+On the device, in Konsole (Desktop Mode) or over SSH, as `deck`:
 
 ```bash
-git clone https://github.com/decky-slopware/eacsteam-boot ~/eacsteam-boot
+curl -fsSL https://github.com/decky-slopware/eacsteam-boot/releases/latest/download/install.sh | bash
 ```
+
+It downloads the latest release, installs the Decky plugin if you have Decky, and offers to start
+the setup. You can do the rest from the plugin (Quick Access → eacsteam): it shows the one next
+step, every change as a dry run first, and live progress. Or from a terminal:
 
 ```bash
-sudo ~/eacsteam-boot/bin/eacsteam setup
+sudo ~/.local/share/eacsteam-installer/<version>/bin/eacsteam setup           # dry run
+sudo ~/.local/share/eacsteam-installer/<version>/bin/eacsteam setup --apply
 ```
 
-That first run is a **dry run**: it only prints what it would do. When you're happy:
+Your user needs a password for sudo (`passwd` if you never set one).
 
-```bash
-sudo ~/eacsteam-boot/bin/eacsteam setup --apply
-```
-
-One run does everything that doesn't need a reboot: boot files and boot entry, the Epic Games
-Launcher, Easy Anti-Cheat's service, and the kernel vendor's key request (you choose a one-time
-password). Then it offers **one reboot, into the BIOS**:
+One setup run does everything that doesn't need a reboot: boot files and boot entry, the Epic
+Games Launcher, Easy Anti-Cheat's service, and the kernel vendor's key request (you choose a
+one-time password). Then **one reboot, into the BIOS**:
 
 1. Turn **Secure Boot** on, save and exit. The Ally starts SteamOS EAC.
-2. A blue screen asks you to confirm the key (plug in a USB keyboard for the password).
-3. On SteamOS EAC, eacsteam checks Epic's requirements by itself (`eacsteam status` shows it).
-4. **Desktop Mode** → start Epic Games Launcher → sign in → install Fortnite and add it to Steam.
-5. Back to **Game Mode** and play.
+2. A blue screen asks you to confirm the key. It has no on-screen keyboard: plug in a USB keyboard.
+3. On SteamOS EAC, eacsteam checks Epic's requirements by itself.
+4. **Desktop Mode**: start Epic Games Launcher, sign in (it needs a browser, which Game Mode
+   doesn't have), install Fortnite.
+5. Back to **Game Mode**: Play Fortnite from the plugin or your library.
 
-Running `setup --apply` again is always safe: it picks up wherever things are.
+Running setup again is always safe: it picks up wherever things are.
 
 ### Manual steps the wizard walks you through
 
@@ -87,11 +107,10 @@ Running `setup --apply` again is always safe: it picks up wherever things are.
      Microsoft's UEFI CA, which signs Fedora's shim, so nothing is enrolled. The catch: with Secure
      Boot on, stock SteamOS won't start, so you turn Secure Boot off in the BIOS to go back to stock.
      The ROG Ally X's factory db has Microsoft's UEFI CA 2011 and 2023.
-   * **owner**: power off, then hold **Volume Down + Power** to open the BIOS. Go to Advanced mode →
-     Security → Secure Boot → Key Management → *Clear Secure Boot keys*, keeping Secure Boot itself
-     off, then save. SteamOS boots as normal; run the wizard again and it enrolls Microsoft's keys plus
-     yours. Valve's kernel then gets signed, so you switch normal/EAC from eacsteam's menu with Secure
-     Boot always on. You can move from factory to owner later: set `SB_KEYS=owner`, run the wizard.
+   * **owner** (`sb use-own-keys`): the wizard backs up the key store and restarts into the BIOS,
+     where you *Clear Secure Boot keys* once. Back in SteamOS it enrolls Microsoft's keys, ASUS's own
+     certs and yours (db, KEK, PK last) and restores the revocation list (dbx). Valve's kernel then
+     gets signed, so you switch normal/EAC from eacsteam's menu with Secure Boot always on.
 4. **Secure Boot on**: in the same BIOS menu, set Secure Boot to Enabled, then boot "SteamOS EAC".
 
 ## Everyday use
@@ -113,15 +132,18 @@ for machine-readable output; the Decky plugin uses this.
 
 ## Decky plugin
 
-Build the zip with `scripts/package-decky.sh` (or take it from a release). It works on the
-device too: without pnpm it packages the committed `decky/dist/index.js`. Then in Decky:
-Settings → General → Developer mode on, then Developer → *Install Plugin from ZIP File*. The plugin lets you:
+The installer sets it up; the zip is also on every release (Decky: Settings → Developer → *Install
+Plugin from ZIP File*), or build it with `scripts/package-decky.sh` (needs node). It covers
+everything the CLI does:
 
-* restart into the **EAC entry**, the **Valve kernel with Secure Boot**, or **stock SteamOS**, once
-* run and continue the guided setup; every change is shown as a dry run first, and you confirm it
-* switch or add EAC kernels, and see anti-cheat readiness and the EAC service status
-* install the **Epic Games Launcher**, then **add it and Fortnite to Steam**
-* check for updates, update, and undo the last update
+* the **next step** of setup, as one button: set up, restart into the BIOS, restart into SteamOS
+  EAC, sign in to Epic, play
+* every change shown as a **dry run first**, then run with **live output**
+* **restart into** SteamOS EAC, the Valve kernel (own keys) or stock SteamOS; "Restart and play"
+  starts Fortnite by itself once SteamOS EAC is up
+* Epic's anti-cheat **checks** for the current boot
+* advanced: EAC kernels, your own Secure Boot keys, key backups, the EAC service, updates (the boot
+  files are refreshed right after), undo, removal
 
 ## Epic Games Launcher, Easy Anti-Cheat and Fortnite
 
@@ -136,12 +158,12 @@ sudo eacsteam eac install --apply      # Easy Anti-Cheat's service (Epic's stand
 (`easyanticheat_eos_setup install standalone`): the service for every game, no launcher or game
 needed (and the only way when the launcher is a Flatpak). On SteamOS the setup builds a
 systemd-sysext image in `/var/lib/extensions`, so it doesn't need a writable `/usr`. The service
-is socket-activated: it only runs while a protected game does. `eac uninstall` reverts it. The
-old route (the launcher's bootstrapper during a 15-minute polkit window) is `--via-launcher`.
-You only
-sign in to Epic and install Fortnite yourself. Sign in once from **Desktop Mode**: the launcher
-signs in through a web browser, which Game Mode doesn't have. It remembers you afterwards. The plugin also adds the launcher and Fortnite
-to your Steam library.
+is socket-activated: it only runs while a protected game does. `eac uninstall` reverts it.
+
+You only sign in to Epic and install Fortnite yourself. Sign in once from **Desktop Mode**: the
+launcher signs in through a web browser, which Game Mode doesn't have. It remembers you afterwards
+(eacsteam starts KWallet for it in Game Mode). The plugin also adds the launcher and Fortnite to
+your Steam library.
 
 ## Updating eacsteam
 
@@ -152,7 +174,9 @@ sudo eacsteam self-update --rollback --apply
 ```
 
 Updates replace only eacsteam's code. Keys, enrolled certificates, kernels and settings stay as
-they are, so you never have to enroll anything again.
+they are, so you never have to enroll anything again. After an update, eacsteam refreshes its boot
+files with the new code (a dry run shows what changes); the plugin offers this by itself when it
+notices a new version.
 
 ## Safety
 
@@ -162,14 +186,16 @@ they are, so you never have to enroll anything again.
   then PK last. That last step ends Setup Mode, and the wizard asks you to type `yes` first. If
   anything fails before the PK step, the firmware stays in Setup Mode, where everything boots.
   Microsoft's CAs always stay in db, because GPU option ROMs and Windows need them. eacsteam never
-  overrides sbctl's option-ROM safety check. Your variables are backed up to
-  `/home/.eacsteam/backup/` first.
+  overrides sbctl's option-ROM safety check. Your Secure Boot variables are backed up to
+  `/home/.eacsteam/backup/` on every setup run where they changed.
 * **Way back**: BIOS → Secure Boot → *Restore factory keys* returns to ASUS's keys. Secure Boot
   off returns to stock SteamOS.
 * **ESP backup**: the whole ESP is saved to `/home/.eacsteam/backup/esp-*.tar` before the first
   write.
 * **With Secure Boot on, the stock "SteamOS" entry won't start** (Valve's loader isn't signed).
-  Use the "Secure Boot" entry in eacsteam's menu, or turn Secure Boot off.
+  Turn Secure Boot off, or use your own keys for the "SteamOS, Valve kernel" entry.
+* **Not for the Steam Deck.** Its firmware only half supports Secure Boot and the MOK step can
+  leave SteamOS unable to start; setup and the installer refuse to run there.
 
 ## Uninstall
 
@@ -183,17 +209,18 @@ BIOS. To remove Universal Blue's MOK, use `mokutil --delete` or MokManager.
 
 ## Test checklist (on the device)
 
-- [ ] `scripts/recon.sh` output attached to `docs/recon.md`
-- [ ] `setup` dry run lists only the expected changes
-- [ ] After install with SB **off**: the stock entry boots, the EAC entry boots, and `eacsteam check` explains what's missing
-- [ ] MOK screen appears; after enrolment, `mokutil --list-enrolled` (or `eacsteam sb status`) shows ublue
-- [ ] Enrolment: db, KEK and PK each verified; `eacsteam sb status` shows Setup Mode off
-- [ ] SB on: the EAC entry boots, `eacsteam check` is all ✓ or explained !, Wi-Fi, audio, controls, sleep and TDP work
-- [ ] SB on: the Secure Boot (Valve kernel) entry boots
+- [x] `setup` dry run lists only the expected changes
+- [x] After install with SB **off**: the stock entry boots, the EAC entry boots, `eacsteam check` explains what's missing
+- [x] MOK screen appears; after enrolment `eacsteam check` shows the ublue key
+- [x] SB on (factory keys): the EAC entry boots, `eacsteam check` passes 12/12
+- [x] Game Mode on the EAC entry: gamepad, Wi-Fi, TDP
+- [x] Easy Anti-Cheat's service installs (standalone, sysext)
+- [ ] Fortnite gets past the anti-cheat (`intel_iommu=on` fix pending a retest)
+- [ ] Sleep and wake, audio, brightness on the EAC entry
+- [ ] One-pass setup and the Decky plugin, end to end on a fresh install
+- [ ] Owner keys: enrolment verified, ASUS certs and dbx kept, Valve-kernel entry boots
 - [ ] `eacsteam boot eac|sb` one-shot works and the next boot returns to the default
-- [ ] SteamOS update (A→B): the menu follows the new image without manual steps; stock still boots
-- [ ] `/etc/systemd/system/eacsteam-*` survive the update
-- [ ] Epic launcher installs EAC; Fortnite starts and gets past the anti-cheat
+- [ ] SteamOS update (A→B): the menu follows the new image; EAC's sysext image survives; stock still boots
 - [ ] `uninstall --apply` leaves the stock boot exactly as before
 
 ## Docs
@@ -208,3 +235,7 @@ BIOS. To remove Universal Blue's MOK, use `mokutil --delete` or MokManager.
 Ported from [samos667/eacnix](https://github.com/samos667/eacnix) (NixOS). Epic launcher notes
 from [rorupuntou/nixos-epic-eac](https://github.com/rorupuntou/nixos-epic-eac). Kernels by
 Universal Blue/Bazzite and CachyOS; shim and grub by Fedora.
+
+## License
+
+[Unlicense](LICENSE): public domain.
