@@ -92,7 +92,7 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - cf7822d: bootcfg, sync, mounts, secureboot, mok, check, install, units, CLAUDE.md, these notes.
 - next: cli.py (setup wizard, status/check/kernels/boot/sb/eac-service/repair/uninstall), bin/eacsteam.
   Smoke-tested: --help, status, kernels available (no root/ESP needed for those).
-- recon.sh + docs/recon.md written (not yet run on the device; ask Luna to run it).
+- recon.sh + docs/recon.md written (not yet run on the device; ask the maintainer to run it).
 - TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
@@ -103,3 +103,9 @@ sync · boot eac|sb|stock [--reboot] (grubenv next_entry + BootNext) · default 
 sb status|create-keys|enroll [--with-cachyos-ca]|mok-enroll|mok-cancel · eac-service [start].
 Internal (systemd): eac-boot-setup, boot-done (clears one-shot choice, auto-repairs /etc drift).
 Global: --json (for the Decky backend), -q. Write commands are dry runs unless --apply.
+
+## Tests
+- `python3 -m unittest discover -s tests` — offline, no root (fake STATE + efivars under a tmp dir).
+- Bugs the unit tests caught: grub word-splits unquoted `$var` (now `steamos._words`); `($root)`
+  was treated as an unknown variable. Generated grub configs must never `insmod` (no disk
+  modules under SB) — asserted by a test.

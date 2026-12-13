@@ -161,14 +161,90 @@ def _split(line):
         raise Error(f"can't parse grub.cfg line {line!r}: {e}")
 
 
+KEEP_VARS = {"root"}  # left as-is; ($root) prefixes are handled after parsing
+
+
 def _subst(token, variables, where):
     def rep(m):
         name = m.group(1) or m.group(2)
+        if name in KEEP_VARS:
+            return m.group(0)
         if name not in variables:
             raise Error(f"Valve's grub.cfg uses ${name} in {where}, which eacsteam can't resolve; "
                         "refusing to guess (nothing was changed)")
         return variables[name]
     return re.sub(r"\$\{(\w+)\}|\$(\w+)", rep, token)
+
+
+def _words(line, variables, where):
+    """Split a grub command line into words the way grub does: variables in
+    double quotes stay one word, unquoted ones are split on whitespace,
+    single quotes are literal."""
+    words, cur, have, i = [], [], False, 0
+
+    def flush():
+        nonlocal cur, have
+        if have:
+            words.append("".join(cur))
+        cur, have = [], False
+
+    var = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+    while i < len(line):
+        c = line[i]
+        if c.isspace():
+            flush()
+            i += 1
+        elif c == "\\" and i + 1 < len(line):
+            cur.append(line[i + 1])
+            have = True
+            i += 2
+        elif c == "'":
+            j = line.find("'", i + 1)
+            if j < 0:
+                raise Error(f"unterminated quote in grub.cfg line {line!r}")
+            cur.append(line[i + 1:j])
+            have = True
+            i = j + 1
+        elif c == '"':
+            j = i + 1
+            buf = []
+            while j < len(line) and line[j] != '"':
+                if line[j] == "\\" and j + 1 < len(line):
+                    buf.append(line[j + 1])
+                    j += 2
+                else:
+                    buf.append(line[j])
+                    j += 1
+            if j >= len(line):
+                raise Error(f"unterminated quote in grub.cfg line {line!r}")
+            cur.append(_subst("".join(buf), variables, where))
+            have = True
+            i = j + 1
+        elif c == "$":
+            m = var.match(line, i)
+            if not m:
+                cur.append(c)
+                have = True
+                i += 1
+                continue
+            val = _subst(m.group(0), variables, where)
+            parts = val.split() if m.group(0) != val else [val]
+            if parts:
+                cur.append(parts[0])
+                have = True
+                for extra in parts[1:]:
+                    flush()
+                    cur.append(extra)
+                    have = True
+                if val[-1:].isspace():
+                    flush()
+            i = m.end()
+        else:
+            cur.append(c)
+            have = True
+            i += 1
+    flush()
+    return words
 
 
 def parse_grub_cfg(text):
@@ -229,10 +305,11 @@ def parse_grub_cfg(text):
         elif cmd in ("linux", "linuxefi"):
             if len(tok) < 2:
                 raise Error("linux line without a kernel in Valve's grub.cfg")
-            res["kernel"] = _subst(tok[1], local, "the kernel path")
-            res["args"] = [_subst(t, local, "the kernel command line") for t in tok[2:]]
+            w = _words(line, local, "the kernel command line")
+            res["kernel"] = w[1]
+            res["args"] = w[2:]
         elif cmd in ("initrd", "initrdefi"):
-            res["initrds"] = [_subst(t, local, "the initrd path") for t in tok[1:]]
+            res["initrds"] = _words(line, local, "the initrd path")[1:]
     if not res["kernel"]:
         raise Error(f"menuentry {entry['title']!r} in Valve's grub.cfg has no linux line")
     if not res["initrds"]:

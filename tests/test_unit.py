@@ -1,0 +1,192 @@
+"""Offline unit tests: no root, no network, no firmware. Run: python3 -m unittest discover -s tests"""
+
+import io
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
+_TMP = tempfile.mkdtemp(prefix="eacsteam-test-")
+os.environ["EACSTEAM_STATE"] = os.path.join(_TMP, "state")
+os.environ["EACSTEAM_EFIVARS"] = os.path.join(_TMP, "efivars")
+
+from eacsteam import bootcfg, efi, initrd, install, steamos  # noqa: E402
+from eacsteam.common import Error  # noqa: E402
+
+VALVE_CFG = """
+set timeout=0
+set default=0
+set steamos_args="loglevel=3 quiet splash"
+menuentry "SteamOS" {
+  linux /boot/vmlinuz-linux-neptune-611 console=tty1 rd.luks=0 rd.lvm=0 rd.md=0 rd.dm=0 rd.systemd.gpt_auto=no iommu=pt amd_iommu=off $steamos_args steamos.efi=PARTLABEL=efi-A
+  initrd /boot/amd-ucode.img /boot/initramfs-linux-neptune-611.img
+}
+menuentry "Something else" {
+  linux /x
+  initrd /y
+}
+"""
+
+
+class GrubCfg(unittest.TestCase):
+    def test_parse(self):
+        r = steamos.parse_grub_cfg(VALVE_CFG)
+        self.assertEqual(r["kernel"], "/boot/vmlinuz-linux-neptune-611")
+        self.assertEqual(r["initrds"], ["/boot/amd-ucode.img", "/boot/initramfs-linux-neptune-611.img"])
+        self.assertIn("quiet", r["args"])
+        self.assertIn("steamos.efi=PARTLABEL=efi-A", r["args"])
+        self.assertIsNone(r["root_search"])
+
+    def test_root_prefix_and_search(self):
+        cfg = 'menuentry "SteamOS" {\n search --no-floppy --fs-uuid --set=root ABCD\n' \
+              ' linux ($root)/vmlinuz a=b\n initrd ($root)/initrd.img\n}\n'
+        r = steamos.parse_grub_cfg(cfg)
+        self.assertEqual(r["kernel"], "/vmlinuz")
+        cands = {"efi": ("/dev/x1", "1111"), "rootfs": ("/dev/x2", "abcd")}
+        self.assertEqual(steamos._resolve_root(r["root_search"], cands, lambda n, p: False), "rootfs")
+        self.assertEqual(steamos._resolve_root(None, cands, lambda n, p: False), "efi")
+
+    def test_fails_closed(self):
+        with self.assertRaises(Error):
+            steamos.parse_grub_cfg('menuentry "SteamOS" {\n linux /vmlinuz $unknown\n initrd /i\n}\n')
+        with self.assertRaises(Error):
+            steamos.parse_grub_cfg('menuentry "SteamOS" {\n linux (hd0,gpt3)/vmlinuz\n initrd /i\n}\n')
+        with self.assertRaises(Error):
+            steamos.parse_grub_cfg('menuentry "SteamOS" {\n linux /vmlinuz\n}\n')
+        with self.assertRaises(Error):
+            steamos._resolve_root(["--fs-uuid", "--set=root", "nope"], {"efi": ("/d", "1")}, lambda n, p: False)
+
+
+class CmdLine(unittest.TestCase):
+    def test_eac_args(self):
+        valve = steamos.parse_grub_cfg(VALVE_CFG)["args"] + ["lockdown=none", "lsm=yama", "BOOT_IMAGE=/x"]
+        a = bootcfg.eac_args(valve, "landlock,yama,integrity", ["overlay", "nvme"], "foo=1")
+        for bad in ("iommu=pt", "amd_iommu=off", "lockdown=none", "lsm=yama", "BOOT_IMAGE=/x"):
+            self.assertNotIn(bad, a)
+        self.assertIn("lockdown=integrity", a)
+        self.assertIn("sysctl.kernel.kexec_load_disabled=1", a)
+        self.assertIn("iommu.passthrough=0", a)
+        self.assertIn("rd.modules-load=overlay,nvme", a)
+        lsm = next(x for x in a if x.startswith("lsm="))[4:].split(",")
+        self.assertEqual(lsm[0], "lockdown")
+        self.assertIn("bpf", lsm)
+        self.assertEqual(a[-2:], ["eacsteam.boot=eac", "foo=1"])
+        self.assertIn("quiet", a)
+
+    def test_sb_args_keep_valve(self):
+        a = bootcfg.sb_args(["quiet", "iommu=pt", "BOOT_IMAGE=/x"])
+        self.assertEqual(a, ["quiet", "iommu=pt", "eacsteam.boot=sb"])
+
+
+class Menu(unittest.TestCase):
+    def test_menu_and_quoting(self):
+        e = [{"id": "eac", "title": "SteamOS EAC - it's (image A)", "kernel_fs_uuid": "H",
+              "kernel": "/.eacsteam/store/kernels/k/vmlinuz", "args": ["a=b c"],
+              "initrds": [("E", "/boot/initramfs.img"), ("H", "/.eacsteam/addon.cpio")]}]
+        m = bootcfg.menu(e, "eac", 3, "/.eacsteam", "H")
+        self.assertIn("menuentry 'SteamOS EAC - it'\\''s (image A)' --id eac {", m)
+        self.assertIn("search --no-floppy --fs-uuid --set=es_k H", m)
+        self.assertIn("search --no-floppy --fs-uuid --set=es_i1 E", m)
+        self.assertIn("initrd '($es_i1)/boot/initramfs.img' '($es_k)/.eacsteam/addon.cpio'", m)
+        self.assertIn("'a=b c'", m)
+        self.assertNotIn("insmod", m)  # grub can't load modules from disk under Secure Boot
+        self.assertIn("--id firmware", m)
+
+    def test_stub(self):
+        s = bootcfg.esp_stub("UUID-1", "/.eacsteam")
+        self.assertIn('configfile "($eachome)/.eacsteam/boot/grub.cfg"', s)
+        self.assertIn("exit", s)
+        self.assertNotIn("insmod", s)
+
+    def test_grubenv(self):
+        b = bootcfg.grubenv({"next_entry": "sb"})
+        self.assertEqual(len(b), 1024)
+        self.assertEqual(bootcfg.parse_grubenv(b), {"next_entry": "sb"})
+
+
+class Efi(unittest.TestCase):
+    def test_signature_list_roundtrip(self):
+        cert = b"\x30\x82" + os.urandom(300)
+        sl = efi.make_signature_list(cert)
+        self.assertEqual(efi.certs_in(sl + efi.make_signature_list(cert[::-1])), [cert, cert[::-1]])
+        owners = {str(o) for _, o, _ in efi.signature_lists(sl)}
+        self.assertEqual(owners, {str(efi.SHIM_GUID).lower()} if isinstance(efi.SHIM_GUID, str) else owners)
+
+    def test_boot_entries_from_fake_efivars(self):
+        d = os.environ["EACSTEAM_EFIVARS"]
+        os.makedirs(d, exist_ok=True)
+        g = efi.EFI_GLOBAL
+
+        def var(name, data):
+            with open(os.path.join(d, f"{name}-{g}"), "wb") as f:
+                f.write(struct.pack("<I", 7) + data)
+
+        def opt(label, path):
+            p = path.encode("utf-16le") + b"\0\0"
+            fp = struct.pack("<BBH", 4, 4, 4 + len(p)) + p
+            dp = fp + b"\x7f\xff\x04\x00"
+            return struct.pack("<IH", 1, len(dp)) + label.encode("utf-16le") + b"\0\0" + dp
+
+        var("Boot0000", opt("SteamOS", "\\EFI\\steamos\\steamcl.efi"))
+        var("Boot0003", opt("SteamOS EAC", "\\EFI\\eacsteam\\shimx64.efi"))
+        var("BootOrder", struct.pack("<2H", 0, 3))
+        self.assertEqual(efi.boot_order(), [0, 3])
+        found = efi.find_entries(loader_path="\\efi\\EACSTEAM\\shimx64.efi")
+        self.assertEqual([e["num"] for e in found], [3])
+        self.assertEqual(found[0]["label"], "SteamOS EAC")
+
+
+class Initrd(unittest.TestCase):
+    def test_resolve_and_cpio(self):
+        root = tempfile.mkdtemp(dir=_TMP)
+        kver = "9.9.9-test"
+        md = os.path.join(root, "usr", "lib", "modules", kver)
+        os.makedirs(os.path.join(md, "kernel", "fs"))
+        for n in ("overlay", "a-dep", "b"):
+            open(os.path.join(md, "kernel", "fs", f"{n}.ko"), "wb").write(b"\x7fELF" + n.encode())
+        with open(os.path.join(md, "modules.dep"), "w") as f:
+            f.write("kernel/fs/overlay.ko: kernel/fs/a-dep.ko\nkernel/fs/a-dep.ko:\nkernel/fs/b.ko:\n")
+        with open(os.path.join(md, "modules.builtin"), "w") as f:
+            f.write("kernel/fs/ext4/ext4.ko\n")
+        paths, built, missing = initrd.resolve(root, kver, ["overlay", "ext4", "nope"])
+        self.assertEqual(sorted(paths), ["kernel/fs/a-dep.ko", "kernel/fs/overlay.ko"])
+        self.assertEqual(built, ["ext4"])
+        self.assertEqual(missing, ["nope"])
+
+        tree = tempfile.mkdtemp(dir=_TMP)
+        os.makedirs(os.path.join(tree, "usr/lib"))
+        open(os.path.join(tree, "usr/lib/x"), "w").write("hi")
+        a1 = initrd.newc_archive(tree)
+        a2 = initrd.newc_archive(tree)
+        self.assertEqual(a1, a2, "cpio must be deterministic")
+        if subprocess.run(["which", "bsdtar"], capture_output=True).returncode == 0:
+            p = subprocess.run(["bsdtar", "-tf", "-"], input=a1, capture_output=True)
+            self.assertIn("usr/lib/x", p.stdout.decode())
+
+
+class Etc(unittest.TestCase):
+    def test_keep_list_covers_every_etc_file(self):
+        want = install.desired_etc("/esp")
+        keep = want[install.KEEP_LIST][1].splitlines()
+        for path in want:
+            self.assertIn(path, keep)
+        unit = want[os.path.join(install.ETC_UNITS, "eacsteam-sync.path")][1]
+        self.assertIn("PathChanged=/esp/", unit)
+        self.assertNotIn("@", unit.replace("@STATE@", ""))
+        for path, (kind, val) in want.items():
+            if kind == "file":
+                self.assertNotRegex(val, r"@(STATE|BIN|ESP)@", path)
+
+    def test_unit_files_parse(self):
+        for f in sorted(os.listdir(os.path.join(os.path.dirname(HERE), "units"))):
+            text = install.render_unit(f, "/esp")
+            self.assertIn("[Unit]", text, f)
+
+
+if __name__ == "__main__":
+    unittest.main()

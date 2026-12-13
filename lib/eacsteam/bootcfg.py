@@ -33,9 +33,6 @@ def esp_stub(home_uuid, state_rel):
     return f"""# eacsteam boot stub (static). The menu lives in {cfg} on /home.
 # Written by `eacsteam install`; never edited by routine syncs.
 set timeout=5
-function load_video {{
-  insmod all_video
-}}
 search --no-floppy --fs-uuid --set=eachome {home_uuid}
 if [ -n "$eachome" -a -f "($eachome){cfg}" ]; then
   configfile "($eachome){cfg}"
@@ -64,9 +61,6 @@ def menu(entries, default_id, timeout, state_rel, home_uuid):
         '    set timeout=0',
         '  fi',
         'fi',
-        "function load_video {",
-        "  insmod all_video",
-        "}",
         "",
     ]
     for e in entries:
