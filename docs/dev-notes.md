@@ -286,6 +286,12 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   umount of the two writable overlays + daemon-reload → socket "active (listening)", static
   (no [Install]; pulled in by sockets.target.d drop-in). Fix: WRITABLE_DIRS default empty;
   eac install unmounts them first, then mounts.after_sysext_refresh + `systemctl start` socket.
+- Valve vs Bazzite kernel (device, 2026-12-13): Valve's is 7.3.1-valve3-1-neptune-73 (newer
+  than Bazzite 7.2.9-ogc3.1). Module diff (Valve-only, minus Bazzite's .ko + modules.builtin,
+  Ally-relevant subtrees): no Ally hardware driver missing. Notable leftovers: bmi323_spi (Ally's
+  IMU is on I2C, works), ec_sys (EC debug access; some fan tools use it), acpi_configfs,
+  erst-dbg, zotac-zone-platform, kbatt/kfan (unknown, not identified). Differences inside shared
+  drivers (gamescope/HDR/power patches) not compared.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
