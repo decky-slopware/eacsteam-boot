@@ -1,0 +1,547 @@
+"""Command line for eacsteam. `eacsteam setup` is the guided path for everyone."""
+
+import argparse
+import json
+import os
+import sys
+
+from . import __version__, artifacts, check, efi, install, mok, mounts, secureboot, steamos, sync
+from .common import (BOOT_LABEL, STATE, Actions, Error, confirm, esp_path, load_config, load_state, lock, log,
+                     require_root, run, save_config_value, save_state, set_quiet, step, warn)
+
+
+def out(args, data, text=None):
+    if args.json:
+        print(json.dumps(data, indent=2, sort_keys=True, default=str))
+    elif text is not None:
+        print(text)
+
+
+# --- status -----------------------------------------------------------------------------------
+
+
+def gather_status():
+    st = load_state()
+    cfg = load_config()
+    sb = efi.secure_boot_state()
+    try:
+        esp = esp_path()
+    except Error:
+        esp = None
+    entries = install.our_entries() if os.path.isdir(efi.EFIVARS) else []
+    order = efi.boot_order() if os.path.isdir(efi.EFIVARS) else []
+    return {
+        "version": __version__,
+        "state_dir": STATE,
+        "booted": mounts.booted_entry(),
+        "secure_boot": sb["secure_boot"],
+        "setup_mode": sb["setup_mode"],
+        "sb_keys_created": secureboot.keys_exist(),
+        "esp": esp,
+        "esp_installed": bool(esp and os.path.isdir(install.esp_dir(esp))),
+        "boot_entry": [{"num": f"{e['num']:04X}", "in_order": e["num"] in order,
+                        "position": order.index(e["num"]) if e["num"] in order else None} for e in entries],
+        "etc_problems": install.etc_problems(esp) if esp else None,
+        "kernels": [{"id": k["id"], "kver": k["kver"], "trust": k["trust"], "title": k.get("title", k["id"])}
+                    for k in artifacts.installed_kernels()],
+        "active_kernel": sync.active_kernel_id(cfg, st) if artifacts.installed_kernels() else None,
+        "last_sync": st.get("last_sync"),
+        "next_boot": sync.get_next(),
+        "mok_pending": mok.pending() if os.path.isdir(efi.EFIVARS) else False,
+        "setup_step": st.get("setup_step"),
+    }
+
+
+def cmd_status(args):
+    s = gather_status()
+    lines = [
+        f"eacsteam {s['version']}  (state in {s['state_dir']})",
+        f"booted entry:    {s['booted'] or 'stock SteamOS'}",
+        f"Secure Boot:     {fmt_bool(s['secure_boot'])}" + ("  (Setup Mode)" if s["setup_mode"] else ""),
+        f"own SB keys:     {'created' if s['sb_keys_created'] else 'not yet'}",
+        f"ESP files:       {'installed' if s['esp_installed'] else 'not installed'} ({s['esp'] or 'ESP not found'})",
+        f"firmware entry:  {', '.join('Boot' + e['num'] for e in s['boot_entry']) or 'none'}",
+        f"kernels:         {', '.join(k['id'] for k in s['kernels']) or 'none'}  (active: {s['active_kernel']})",
+    ]
+    ls = s["last_sync"] or {}
+    if ls:
+        lines.append(f"last menu sync:  {'ok' if ls.get('ok') else 'deferred' if ls.get('ok') is None else 'FAILED'}"
+                     f" {ls.get('message', '')} {('image ' + ls['slot']) if ls.get('slot') else ''}")
+    if s["etc_problems"]:
+        lines.append(f"needs repair:    {len(s['etc_problems'])} file(s) in /etc (run `sudo eacsteam repair --apply`)")
+    out(args, s, "\n".join(lines))
+
+
+def fmt_bool(v):
+    return {True: "on", False: "off", None: "unknown"}[v]
+
+
+# --- fetch / kernels --------------------------------------------------------------------------
+
+
+def cmd_fetch(args):
+    require_root()
+    with lock():
+        artifacts.fetch_chain()
+        artifacts.fetch_tools()
+        cfg = load_config()
+        if args.kernel:
+            kid = args.kernel
+        elif artifacts.installed_kernels():
+            kid = sync.active_kernel_id(cfg, load_state())
+        else:
+            kid = default_kernel()
+        if not os.path.isdir(artifacts.kernel_dir(kid)):
+            artifacts.fetch_kernel(kid, extra_kmods=extra_kmods(cfg, kid))
+    log("everything downloaded and verified")
+
+
+def default_kernel():
+    p = artifacts.pins()
+    return p.get("default_kernel") or next(iter(p["kernels"]))
+
+
+def extra_kmods(cfg, kid):
+    return cfg["BAZZITE_EXTRA_KMODS"].split() if kid.startswith("bazzite") else []
+
+
+def cmd_kernels(args):
+    cfg = load_config()
+    st = load_state()
+    if args.action == "list":
+        ks = artifacts.installed_kernels()
+        active = sync.active_kernel_id(cfg, st) if ks else None
+        out(args, {"installed": ks, "active": active},
+            "\n".join(f"{'*' if k['id'] == active else ' '} {k['id']:<36} {k['kver']:<32} trust={k['trust']}"
+                      for k in ks) or "no kernels installed")
+    elif args.action == "available":
+        pinned = [{"id": k, "pinned": True, **{x: v[x] for x in ("title",) if x in v}}
+                  for k, v in artifacts.pins()["kernels"].items()]
+        found = artifacts.discover() if args.online else []
+        out(args, {"pinned": pinned, "discovered": found},
+            "\n".join([f"  {k['id']}  (pinned)" for k in pinned] +
+                      [f"  {k['id']}  (newer, unpinned: add with --allow-unpinned)" for k in found]))
+    elif args.action == "add":
+        require_root()
+        with lock():
+            spec = None
+            if args.id not in artifacts.pins()["kernels"]:
+                if not args.allow_unpinned:
+                    raise Error(f"{args.id} isn't pinned; re-run with --allow-unpinned to trust the vendor's "
+                                "signature check alone")
+                spec = next((k["spec"] for k in artifacts.discover() if k["id"] == args.id), None)
+                if spec is None:
+                    raise Error(f"no kernel called {args.id}; see `eacsteam kernels available --online`")
+            artifacts.fetch_kernel(args.id, spec, extra_kmods(cfg, args.id))
+            warn_trust(args.id)
+            sync.sync()
+    elif args.action == "remove":
+        require_root()
+        with lock():
+            if args.id == sync.active_kernel_id(cfg, st) and len(artifacts.installed_kernels()) == 1:
+                raise Error("that's the only kernel; add another one first")
+            artifacts.remove_kernel(args.id)
+            if st.get("active_kernel") == args.id:
+                st.pop("active_kernel")
+                save_state(st)
+            sync.sync()
+    elif args.action == "select":
+        require_root()
+        if args.id not in {k["id"] for k in artifacts.installed_kernels()}:
+            raise Error(f"{args.id} isn't installed (`eacsteam kernels add {args.id}`)")
+        with lock():
+            st["active_kernel"] = args.id
+            save_state(st)
+            warn_trust(args.id)
+            sync.sync()
+
+
+def warn_trust(kid):
+    meta = artifacts.kernel_meta(kid)
+    if meta["trust"] == "mok" and not mok.is_enrolled(open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"),
+                                                           "rb").read()):
+        warn(f"{kid} needs its vendor's MOK enrolled: run `sudo eacsteam sb mok-enroll`")
+    if meta["trust"] == "db" and not secureboot.status()["cachyos_ca_enrolled"]:
+        warn(f"{kid} needs the CachyOS EAC CA in db: enroll keys with `sudo eacsteam sb enroll --with-cachyos-ca`")
+
+
+# --- install / repair / uninstall / sync ----------------------------------------------------------
+
+
+def cmd_install(args):
+    require_root()
+    acts = Actions(args.apply)
+    with lock():
+        do_install(acts, args.yes)
+    if not args.apply:
+        print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+def do_install(acts, assume_yes):
+    esp = esp_path()
+    home_uuid, state_rel = sync.home_location()
+    step("Installing eacsteam's code to /home")
+    install.install_release(acts)
+    step("Downloading and verifying shim, grub and the kernel")
+    if acts.apply:
+        artifacts.fetch_chain()
+        artifacts.fetch_tools()
+        if not artifacts.installed_kernels():
+            kid = default_kernel()
+            artifacts.fetch_kernel(kid, extra_kmods=extra_kmods(load_config(), kid))
+    step("Writing the boot menu to /home")
+    if acts.apply:
+        sync.sync()
+    step("Installing systemd units and the SteamOS keep list in /etc")
+    install.install_etc(acts, esp)
+    step("Installing the boot loader on the ESP")
+    install.install_esp(acts, esp, home_uuid, state_rel, assume_yes)
+    step("Adding the firmware boot entry")
+    install.install_boot_entry(acts, esp, assume_yes)
+
+
+def cmd_repair(args):
+    """Put back anything missing (after a SteamOS update dropped /etc files, say)."""
+    require_root()
+    acts = Actions(args.apply)
+    with lock():
+        esp = esp_path()
+        install.install_etc(acts, esp)
+        home_uuid, state_rel = sync.home_location()
+        if install.load_manifest().get("esp_files"):
+            install.install_esp(acts, esp, home_uuid, state_rel, args.yes)
+            install.install_boot_entry(acts, esp, args.yes)
+        if acts.apply:
+            sync.sync()
+    if not args.apply:
+        print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+def cmd_uninstall(args):
+    require_root()
+    acts = Actions(args.apply)
+    if args.apply and not confirm("Remove eacsteam's boot entry, ESP folder and units?", args.yes):
+        raise Error("cancelled")
+    with lock():
+        install.uninstall(acts, purge=args.purge, assume_yes=args.yes)
+    if not args.apply:
+        print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+def cmd_sync(args):
+    require_root()
+    if args.unit:
+        set_quiet(False)
+    with lock():
+        r = sync.sync(settle=args.settle, quiet_if_deferred=args.unit)
+    out(args, r)
+
+
+def cmd_eac_boot_setup(args):
+    require_root()
+    mounts.eac_boot_setup()
+
+
+def cmd_boot_done(args):
+    """Runs late in every boot: clear the one-shot choice and look for drift."""
+    require_root()
+    try:
+        if sync.get_next():
+            sync.set_next("")
+    except OSError as e:
+        warn(f"couldn't clear the one-shot boot choice: {e}")
+    try:
+        problems = install.etc_problems(esp_path())
+        if problems:
+            warn(f"{len(problems)} eacsteam file(s) in /etc are missing or changed; repairing")
+            install.install_etc(Actions(True), esp_path())
+    except Error as e:
+        warn(str(e))
+
+
+# --- boot choice ----------------------------------------------------------------------------------
+
+
+def cmd_boot(args):
+    require_root()
+    with lock():
+        target = args.target
+        sb = efi.secure_boot_state()["secure_boot"]
+        if target == "stock":
+            if sb and not args.force:
+                raise Error("Secure Boot is on, and SteamOS's own boot loader isn't signed: it wouldn't start. "
+                            "Use `eacsteam boot sb` for the Valve kernel under Secure Boot, or turn Secure Boot "
+                            "off in the BIOS.")
+            steam = [e for e in efi.boot_entries() if "steamos" in e["path"].lower() and e not in install.our_entries()]
+            if not steam:
+                raise Error("SteamOS's firmware entry wasn't found")
+            sync.set_next("")
+            run(["efibootmgr", "--bootnext", f"{steam[0]['num']:04X}"])
+            log(f"next boot: stock SteamOS (Boot{steam[0]['num']:04X})")
+        else:
+            ours = install.our_entries()
+            if not ours:
+                raise Error("eacsteam isn't installed (`sudo eacsteam setup`)")
+            ids = (load_state().get("last_sync") or {}).get("entries", [])
+            if target not in ids:
+                raise Error(f"the boot menu has no '{target}' entry (have: {', '.join(ids) or 'none'})"
+                            + ("; the Secure Boot entry needs your own keys" if target == "sb" else ""))
+            sync.set_next(target)
+            run(["efibootmgr", "--bootnext", f"{ours[0]['num']:04X}"])
+            log(f"next boot: {target} (once; afterwards the normal default applies)")
+    if args.reboot:
+        run(["systemctl", "reboot"])
+
+
+def cmd_default(args):
+    """Which entry eacsteam's own menu picks by default."""
+    require_root()
+    save_config_value("DEFAULT_ENTRY", args.entry)
+    with lock():
+        sync.sync()
+
+
+# --- Secure Boot / MOK ------------------------------------------------------------------------
+
+
+def cmd_sb(args):
+    if args.action == "status":
+        s = secureboot.status()
+        out(args, s, "\n".join(f"{k:<20} {v}" for k, v in s.items()))
+        return
+    require_root()
+    acts = Actions(args.apply)
+    with lock():
+        if args.action == "create-keys":
+            secureboot.create_keys(acts)
+        elif args.action == "enroll":
+            secureboot.enroll(acts, with_cachyos_ca=args.with_cachyos_ca, assume_yes=args.yes)
+        elif args.action == "mok-enroll":
+            kid = sync.active_kernel_id(load_config(), load_state())
+            cert = os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der")
+            if not os.path.exists(cert):
+                raise Error(f"{kid} doesn't use a MOK")
+            mok.request_enroll(cert, acts)
+        elif args.action == "mok-cancel":
+            mok.cancel_request(acts)
+    if not args.apply:
+        print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+def cmd_check(args):
+    res = check.run_checks()
+    out(args, res, check.format_results(res))
+    return 0 if all(r["status"] in (check.PASS, check.WARN) for r in res) else 1
+
+
+def cmd_eac_service(args):
+    units = eac_units()
+    data = []
+    for u in units:
+        en = run(["systemctl", "is-enabled", u], check=False).stdout.strip()
+        ac = run(["systemctl", "is-active", u], check=False).stdout.strip()
+        data.append({"unit": u, "enabled": en, "active": ac})
+    if args.action == "start":
+        require_root()
+        if mounts.booted_entry() != "eac":
+            raise Error("EAC's service only runs on the EAC entry")
+        for u in units:
+            run(["systemctl", "enable", "--now", u], check=False)
+    out(args, data, "\n".join(f"{d['unit']:<40} {d['enabled']:<10} {d['active']}" for d in data)
+        or "no Easy Anti-Cheat service installed yet (the Epic launcher installs it on first game start)")
+
+
+def eac_units():
+    found = set()
+    for d in ("/usr/lib/systemd/system", "/etc/systemd/system"):
+        if os.path.isdir(d):
+            found |= {f for f in os.listdir(d) if f.lower().startswith(("easyanticheat", "eac")) and
+                      f.endswith(".service") and not f.startswith("eacsteam")}
+    return sorted(found)
+
+
+# --- guided setup ---------------------------------------------------------------------------------
+
+WIZARD = """
+eacsteam setup
+==============
+This adds a second way to start SteamOS: same system, same games and files, but on a
+signed kernel with Secure Boot, so games using Easy Anti-Cheat's Linux v2 checks
+(Fortnite) can run. Your normal SteamOS entry stays exactly as it is.
+
+What happens (each step asks first; nothing is changed in a dry run):
+  1. download Fedora's signed boot loader and the kernel, verified by checksum
+  2. install them to /home and a small folder on the EFI partition, plus a boot entry
+  3. create your own Secure Boot keys (kept in /home/.eacsteam/sbctl)
+  4. ask the firmware to trust the kernel vendor's key (one screen after a reboot)
+  5. enroll the keys (you clear the factory keys in the BIOS first; we guide you)
+  6. turn Secure Boot on, reboot into "SteamOS EAC", and check everything
+"""
+
+
+def cmd_setup(args):
+    require_root()
+    if not steamos.is_steamos() and not args.force:
+        raise Error("this isn't SteamOS (use --force to continue anyway)")
+    print(WIZARD)
+    acts = Actions(args.apply)
+    with lock():
+        st = load_state()
+        cfg = load_config()
+
+        step("1-2. Install")
+        if not args.apply:
+            do_install(acts, args.yes)
+            print("\nThat was a dry run of the install. Run `sudo eacsteam setup --apply` to do it.")
+            return
+        do_install(acts, args.yes)
+        st = load_state()
+        st["setup_step"] = "installed"
+        save_state(st)
+
+        step("3. Your own Secure Boot keys")
+        secureboot.create_keys(acts)
+        sync.sync()  # adds the Secure Boot entry for the Valve kernel now that keys exist
+
+        kid = sync.active_kernel_id(cfg, st)
+        meta = artifacts.kernel_meta(kid)
+        sb = secureboot.status()
+
+        if meta["trust"] == "mok":
+            step("4. Trust the kernel vendor's key (MOK)")
+            cert = open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), "rb").read()
+            if mok.is_enrolled(cert):
+                log("already trusted")
+            elif mok.pending():
+                print(MOK_HOWTO)
+                return
+            else:
+                mok.request_enroll(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), acts)
+                print(MOK_HOWTO)
+                return
+
+        step("5. Enroll Secure Boot keys")
+        if sb["owner_db_enrolled"] and not sb["setup_mode"]:
+            log("your key is already in db")
+        elif not sb["setup_mode"]:
+            print(SETUP_MODE_HOWTO)
+            return
+        else:
+            secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes)
+
+        step("6. Secure Boot on")
+        if not efi.secure_boot_state()["secure_boot"]:
+            print(SB_ON_HOWTO)
+            return
+        if mounts.booted_entry() != "eac":
+            print("Everything is in place. Reboot into SteamOS EAC now with:\n"
+                  "    sudo eacsteam boot eac --reboot\n"
+                  "then run `eacsteam check` to confirm.")
+            return
+        res = check.run_checks()
+        print(check.format_results(res))
+        st["setup_step"] = "done"
+        save_state(st)
+
+
+MOK_HOWTO = """
+Next: reboot. A blue "Shim UEFI key management" screen appears once.
+  * Press a key within 10 seconds, choose "Enroll MOK", "Continue", "Yes".
+  * Type the password you just set, then choose "Reboot".
+Back in SteamOS, run `sudo eacsteam setup --apply` again.
+(If you miss the screen nothing breaks: run `sudo eacsteam sb mok-enroll --apply` and reboot again.)
+"""
+
+SETUP_MODE_HOWTO = """
+Next: clear the factory Secure Boot keys so yours can be enrolled.
+  1. Power off. Hold Volume Down and press Power to open the BIOS (Ally X).
+  2. Advanced mode (F7 / the on-screen button) > Security > Secure Boot.
+  3. Secure Boot Mode: Custom. Key Management > "Clear Secure Boot keys" (or "Delete all keys").
+  4. Keep Secure Boot itself disabled for now. Save and exit (F10).
+  5. SteamOS starts as usual. Run `sudo eacsteam setup --apply` again.
+Clearing keys is safe: with no keys the firmware boots everything, and "Restore factory keys"
+in the same menu brings the ASUS defaults back at any time.
+"""
+
+SB_ON_HOWTO = """
+Next: turn Secure Boot on.
+  1. Power off, hold Volume Down + Power for the BIOS.
+  2. Security > Secure Boot > Secure Boot: Enabled. Save and exit.
+  3. At the boot menu (or by default if you set it), choose "SteamOS EAC".
+With Secure Boot on, the stock "SteamOS" entry won't start (Valve's loader isn't signed);
+use the "Secure Boot" item in eacsteam's menu for the Valve kernel, or turn Secure Boot
+off again to go back to stock.
+"""
+
+
+# --- argument parsing -----------------------------------------------------------------------------
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="eacsteam", description=__doc__)
+    p.add_argument("--version", action="version", version=__version__)
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.add_argument("-q", "--quiet", action="store_true")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def add(name, fn, help, apply=False):
+        sp = sub.add_parser(name, help=help)
+        sp.set_defaults(fn=fn)
+        if apply:
+            sp.add_argument("--apply", action="store_true", help="actually do it (default is a dry run)")
+            sp.add_argument("-y", "--yes", action="store_true", help="answer yes to ordinary confirmations "
+                            "(never to Secure Boot key or ESP writes needing 'yes')")
+        return sp
+
+    sp = add("setup", cmd_setup, "guided setup (start here)", apply=True)
+    sp.add_argument("--force", action="store_true")
+    add("status", cmd_status, "what's installed and how this boot started")
+    add("check", cmd_check, "check Epic's EAC requirements for this boot")
+    sp = add("fetch", cmd_fetch, "download and verify boot files and the kernel")
+    sp.add_argument("--kernel")
+    sp = add("kernels", cmd_kernels, "list, add, remove or select EAC kernels")
+    sp.add_argument("action", choices=["list", "available", "add", "remove", "select"])
+    sp.add_argument("id", nargs="?")
+    sp.add_argument("--online", action="store_true", help="also look for newer kernels")
+    sp.add_argument("--allow-unpinned", action="store_true")
+    add("install", cmd_install, "install files, units and boot entry", apply=True)
+    add("repair", cmd_repair, "put back anything missing", apply=True)
+    sp = add("uninstall", cmd_uninstall, "remove everything eacsteam installed", apply=True)
+    sp.add_argument("--purge", action="store_true", help="also delete downloaded kernels and code")
+    sp = add("sync", cmd_sync, "regenerate the boot menu for the current SteamOS image")
+    sp.add_argument("--unit", action="store_true", help=argparse.SUPPRESS)
+    sp.add_argument("--settle", type=int, default=0, help=argparse.SUPPRESS)
+    add("eac-boot-setup", cmd_eac_boot_setup, "(internal: run by systemd on the EAC entry)")
+    add("boot-done", cmd_boot_done, "(internal: run by systemd after each boot)")
+    sp = add("boot", cmd_boot, "choose what the next boot starts")
+    sp.add_argument("target", choices=["eac", "sb", "stock"])
+    sp.add_argument("--reboot", action="store_true")
+    sp.add_argument("--force", action="store_true")
+    sp = add("default", cmd_default, "default entry of eacsteam's menu")
+    sp.add_argument("entry")
+    sp = add("sb", cmd_sb, "Secure Boot keys and MOK", apply=True)
+    sp.add_argument("action", choices=["status", "create-keys", "enroll", "mok-enroll", "mok-cancel"])
+    sp.add_argument("--with-cachyos-ca", action="store_true")
+    sp = add("eac-service", cmd_eac_service, "Easy Anti-Cheat service status")
+    sp.add_argument("action", nargs="?", default="status", choices=["status", "start"])
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if args.quiet or args.json:
+        set_quiet(True)
+    for name in ("id",):
+        if getattr(args, "action", None) in ("add", "remove", "select") and not getattr(args, name, None):
+            print(f"eacsteam: kernels {args.action} needs a kernel id", file=sys.stderr)
+            return 2
+    try:
+        return args.fn(args) or 0
+    except Error as e:
+        if args.json:
+            print(json.dumps({"error": str(e)}))
+        print(f"eacsteam: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\ncancelled", file=sys.stderr)
+        return 130

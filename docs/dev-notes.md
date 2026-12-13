@@ -89,6 +89,16 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 
 ## Progress log
 - c7e4d13: common, efi, steamos, artifacts, initrd + pins.
-- next commit: bootcfg, sync, mounts, secureboot, mok, check, install, units.
-- TODO: cli.py + wizard, `__init__`, bin/eacsteam, recon.sh + docs/recon.md, tests (unit + QEMU),
+- cf7822d: bootcfg, sync, mounts, secureboot, mok, check, install, units, CLAUDE.md, these notes.
+- next: cli.py (setup wizard, status/check/kernels/boot/sb/eac-service/repair/uninstall), bin/eacsteam.
+  Smoke-tested: --help, status, kernels available (no root/ESP needed for those).
+- TODO: recon.sh + docs/recon.md, tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
+
+## CLI map (lib/eacsteam/cli.py)
+setup [--apply] (wizard; resumable: re-run after each reboot) · status · check · fetch · kernels
+list|available [--online]|add|remove|select · install|repair|uninstall [--apply] [--purge] ·
+sync · boot eac|sb|stock [--reboot] (grubenv next_entry + BootNext) · default <entry> ·
+sb status|create-keys|enroll [--with-cachyos-ca]|mok-enroll|mok-cancel · eac-service [start].
+Internal (systemd): eac-boot-setup, boot-done (clears one-shot choice, auto-repairs /etc drift).
+Global: --json (for the Decky backend), -q. Write commands are dry runs unless --apply.
