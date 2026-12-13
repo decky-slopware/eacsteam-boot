@@ -16,9 +16,8 @@ Where things stand on the maintainer's ROG Ally X (stock SteamOS 3.x, image A, r
 - Decky plugin installed from a zip built with scripts/package-decky.sh (an old 0.1.0 build).
 
 Waiting on the device (next things to learn):
-1. Does Fortnite actually pass EAC (lobby vs error / "system not supported")? If it fails
-   despite 12/12, first suspects: no `root=` on the cmdline (CachyOS lists it), something EAC
-   checks beyond Epic's published list. Logs: ~/.cache/com.epicgames.easyanticheat/service.log,
+1. Does Fortnite pass EAC now? First start said "requires iommu.passthrough=0 and intel_iommu=on";
+   intel_iommu=on is added (needs a sync + reboot). Next suspect if it fails: no `root=`. Logs: ~/.cache/com.epicgames.easyanticheat/service.log,
    `journalctl -u easyanticheat_eos`.
 2. Cold boot with SB on: BootOrder tries stock SteamOS first (fails SB verification). Does the
    ASUS firmware fall through to Boot0001 or stop? If it stops, needs a maintainer decision about
@@ -317,6 +316,14 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   break SteamOS boot).
 - kernels add/remove/select now dry-run by default (--apply), so the plugin can preview them.
 - status --json has `next` (cli.journey): step + action for the plugin's hero card.
+- **Release v0.2.0** (2026-12-13): assets install.sh + eacsteam-0.2.0-decky.zip. Installer:
+  curl .../releases/latest/download/install.sh | bash (refuses root and Steam Deck, needs a sudo
+  password, installs the plugin into ~/homebrew/plugins if Decky exists, then setup dry run).
+  New plugin UI (status.next card, background jobs + poll(), MOK password dialog, restart-and-play
+  via localStorage flag, boot-file refresh prompt). Not yet run on the device.
+- Device state at release: EAC entry cmdline still lacks intel_iommu=on / module.sig_enforce=1
+  (menu not re-synced since); device checkout needs `git fetch && git reset --hard origin/master`
+  (history was rewritten for authorship). /tmp smoke test of status/eac/epic as deck: OK.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
