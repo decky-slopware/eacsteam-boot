@@ -185,7 +185,10 @@ def cmd_status(args):
         lines.append(f"needs repair:    {len(s['etc_problems'])} file(s) in /etc (run `sudo eacsteam repair --apply`)")
     s["next"] = journey(s)
     n = s["next"]
-    lines.append(f"next:            {n['title']}: {n['detail']}")
+    if os.geteuid() != 0:
+        lines.append("(not root: some of eacsteam's state can't be read; `sudo eacsteam status` shows all)")
+    else:
+        lines.append(f"next:            {n['title']}: {n['detail']}")
     out(args, s, "\n".join(lines))
 
 

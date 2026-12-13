@@ -13,7 +13,7 @@ mkdir -p "$p/dist" "$p/eacsteam"
 cp "$repo/decky/plugin.json" "$repo/decky/package.json" "$repo/decky/main.py" "$p/"
 cp "$repo/decky/dist/index.js" "$p/dist/"
 for d in bin lib config units scripts; do cp -r "$repo/$d" "$p/eacsteam/"; done
-cp "$repo/README.md" "$p/"
+cp "$repo/README.md" "$repo/LICENSE" "$p/"
 find "$p" -name __pycache__ -prune -exec rm -rf {} +
 mkdir -p "$out"
 ver=$(python3 -c "import json;print(json.load(open('$repo/decky/package.json'))['version'])")

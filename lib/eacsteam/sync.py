@@ -314,6 +314,6 @@ def get_next():
     try:
         with open(os.path.join(boot_dir(), "grubenv"), "rb") as f:
             data = f.read()
-    except (FileNotFoundError, Error):
+    except (OSError, Error):
         return ""
     return bootcfg.parse_grubenv(data).get("next_entry", "")
