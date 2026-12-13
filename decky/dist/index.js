@@ -198,7 +198,7 @@ function Content() {
                 st.mok_pending && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                     window.SP_REACT.createElement(DFL.Field, { label: "MOK" }, "waiting for the blue screen on next boot")))),
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply("setup", "Set up / continue setup", refresh, !!st && st.kernels.some((k) => k.trust === "mok") && !st.mok_pending) }, installed ? "Continue setup" : "Set up eacsteam"))),
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply("setup", "Set up / continue setup", refresh, !!st && st.mok_enrolled === false && !st.mok_pending) }, installed ? "Continue setup" : "Set up eacsteam"))),
         installed && (window.SP_REACT.createElement(DFL.PanelSection, { title: "Restart into" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: !entries.includes("eac"), onClick: () => reboot("eac", "SteamOS EAC") }, "SteamOS EAC (anti-cheat games)")),

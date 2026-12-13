@@ -31,6 +31,7 @@ interface Status {
   last_sync: { ok: boolean | null; message?: string; slot?: string; entries?: string[] } | null;
   next_boot: string;
   mok_pending: boolean;
+  mok_enrolled: boolean | null; // null: unknown from this boot (no shim) or not a MOK kernel
   etc_problems: string[] | null;
 }
 interface CheckRow { requirement: string; status: string; detail: string }
@@ -196,7 +197,7 @@ function Content() {
           </>
         )}
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => planThenApply("setup", "Set up / continue setup", refresh, !!st && st.kernels.some((k) => k.trust === "mok") && !st.mok_pending)}>
+          <ButtonItem layout="below" onClick={() => planThenApply("setup", "Set up / continue setup", refresh, !!st && st.mok_enrolled === false && !st.mok_pending)}>
             {installed ? "Continue setup" : "Set up eacsteam"}
           </ButtonItem>
         </PanelSectionRow>

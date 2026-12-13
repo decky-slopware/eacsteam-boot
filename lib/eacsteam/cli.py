@@ -53,8 +53,25 @@ def gather_status():
         "last_sync": st.get("last_sync"),
         "next_boot": sync.get_next(),
         "mok_pending": mok.pending() if os.path.isdir(efi.EFIVARS) else False,
+        "mok_enrolled": active_mok_enrolled(cfg, st),
         "setup_step": st.get("setup_step"),
     }
+
+
+def active_mok_enrolled(cfg, st):
+    """For a MOK-trusted active kernel: True/False, or None when unknown (no shim in
+    this boot's chain) or not applicable."""
+    try:
+        kid = sync.active_kernel_id(cfg, st) if artifacts.installed_kernels() else None
+        if not kid or not os.path.isdir(efi.EFIVARS):
+            return None
+        meta = artifacts.kernel_meta(kid)
+        if meta["trust"] != "mok":
+            return None
+        with open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), "rb") as f:
+            return mok.is_enrolled(f.read())
+    except (Error, OSError, KeyError):
+        return None
 
 
 def cmd_status(args):
