@@ -159,3 +159,14 @@ Global: --json (for the Decky backend), -q. Write commands are dry runs unless -
   state.json (eac_units_enabled) and re-enables + starts them on the next EAC boot.
 - tests/test_mounts.py (root + overlayfs; skips otherwise): writable overlay only ADDS (shadowing
   file quarantined, SteamOS file stays visible), modules overlay shows vendor + Valve trees, ro.
+
+## Easy Anti-Cheat install (lib/eacsteam/eac.py) — maintainer asked for it built in, not a pointer
+- EGL binary strings: `child_launch::anti_cheat_bootstrapper`, `EasyAntiCheatSettings.json`,
+  `Launch.AntiCheatBootstrapper`, `Launch.ElevationDeclined`, "with pkexec" → EAC installs at first
+  game launch via pkexec. Game Mode has no polkit agent; deck often has no password.
+- `eac install`: EAC entry only → self-expiring polkit rule (Date.now() < expiry, plus systemd-run
+  timer rm) → launch Fortnite (CLI: systemd-run --user -M deck@; plugin: SteamClient.Apps.RunGame on
+  the shortcut, gameid = (appid<<32)|0x02000000) → `eac wait` watcher closes window when an EAC unit
+  appears in the overlay upper, enables/starts it. Tested: rule JS runs in node (allows; expired →
+  undefined), unit detection, watcher closes window + enables.
+- Wizard step 7 now installs EGL + EAC itself. `eac-service` command replaced by `eac status|install|cancel|start`.

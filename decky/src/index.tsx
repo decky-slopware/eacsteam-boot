@@ -35,11 +35,19 @@ interface Status {
 }
 interface CheckRow { requirement: string; status: string; detail: string }
 interface EacUnit { unit: string; enabled: string; active: string }
+interface EacStatus {
+  booted_eac: boolean;
+  unit_dir_writable: boolean;
+  units: EacUnit[];
+  approval_window_open: boolean;
+  launcher_installed: boolean;
+  ready: boolean;
+}
 
 const getStatus = callable<[], JsonResult<Status>>("status");
 const runCheck = callable<[], JsonResult<CheckRow[]>>("check");
-const eacService = callable<[], JsonResult<EacUnit[]>>("eac_service");
-const eacServiceStart = callable<[], JsonResult<EacUnit[]>>("eac_service_start");
+const eacStatus = callable<[], JsonResult<EacStatus>>("eac_status");
+const eacStart = callable<[], TextResult>("eac_start");
 const bootTo = callable<[target: string, reboot: boolean], TextResult>("boot");
 const setDefault = callable<[entry: string], TextResult>("set_default");
 const kernelOp = callable<[op: string, kid: string], TextResult>("kernel");
@@ -142,7 +150,7 @@ function Content() {
   const [st, setSt] = useState<Status | null>(null);
   const [err, setErr] = useState<string>("");
   const [checks, setChecks] = useState<CheckRow[] | null>(null);
-  const [units, setUnits] = useState<EacUnit[] | null>(null);
+  const [eac, setEac] = useState<EacStatus | null>(null);
   const [pinned, setPinned] = useState<{ id: string; title?: string }[]>([]);
   const [epic, setEpic] = useState<EpicStatus | null>(null);
 
@@ -152,8 +160,8 @@ function Content() {
       setSt(r.data);
       setErr("");
     } else setErr(r.error.join(" ") || "eacsteam isn't responding");
-    const u = await eacService();
-    if (u.ok) setUnits(u.data);
+    const u = await eacStatus();
+    if (u.ok) setEac(u.data);
     const e = await epicStatus();
     if (e.ok) setEpic(e.data);
     const a = await kernelsAvailable();
@@ -244,14 +252,17 @@ function Content() {
             <Field label={`${ICON[c.status] ?? "?"} ${c.requirement}`} description={c.detail} />
           </PanelSectionRow>
         ))}
-        {units && (
+        {eac && (
           <PanelSectionRow>
-            <Field label="EAC service">{units.length ? units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet"}</Field>
+            <Field label="Easy Anti-Cheat">
+              {eac.units.length ? eac.units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet"}
+              {eac.approval_window_open ? " (installing…)" : ""}
+            </Field>
           </PanelSectionRow>
         )}
-        {st?.booted === "eac" && units && units.some((u) => u.active !== "active") && (
+        {eac && eac.booted_eac && eac.units.some((u) => u.active !== "active") && (
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={async () => { const r = await eacServiceStart(); if (r.ok) setUnits(r.data); }}>Start EAC service</ButtonItem>
+            <ButtonItem layout="below" onClick={async () => { const r = await eacStart(); if (!r.ok) showText("Couldn't start it", r.output); refresh(); }}>Start Easy Anti-Cheat</ButtonItem>
           </PanelSectionRow>
         )}
       </PanelSection>
@@ -277,9 +288,24 @@ function Content() {
             }}>Add launcher and Fortnite to Steam</ButtonItem>
           </PanelSectionRow>
         )}
-        {epic?.installed && (
+        {epic?.installed && eac && eac.units.length === 0 && (
           <PanelSectionRow>
-            <Field label="First start" description="Once, on the EAC entry in Desktop Mode: open the launcher, sign in, install Fortnite and start it. The launcher installs Easy Anti-Cheat (it asks for the deck password; set one with `passwd` if you never did)." />
+            <ButtonItem layout="below" onClick={() => {
+              if (!eac.booted_eac) {
+                reboot("eac", "SteamOS EAC (Easy Anti-Cheat installs from there)");
+                return;
+              }
+              planThenApply("eac-install", "Install Easy Anti-Cheat", async () => {
+                // Start Fortnite through Steam so it shows in Game Mode; the launcher's
+                // bootstrapper installs EAC while eacsteam's approval window is open.
+                const added = await addShortcuts(epic.shortcuts).catch(() => []);
+                const known: Record<string, number> = JSON.parse(localStorage.getItem(SHORTCUT_KEY) ?? "{}");
+                const id = known["Fortnite"];
+                if (id) SteamClient.Apps.RunGame(((BigInt(id) << 32n) | 0x02000000n).toString(), "", -1, 100);
+                toaster.toast({ title: "eacsteam", body: `${added.length ? "Added to Steam. " : ""}Sign in and start Fortnite; EAC installs without a password for 15 minutes.` });
+                refresh();
+              });
+            }}>Install Easy Anti-Cheat</ButtonItem>
           </PanelSectionRow>
         )}
       </PanelSection>

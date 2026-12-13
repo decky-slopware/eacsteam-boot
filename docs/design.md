@@ -134,7 +134,27 @@ Keys and certificates EAC sees:
 - Whether the Ally X firmware exposes factory default variables and option ROMs (sbctl warns).
 - How EAC reacts to the extra owner key in db. Epic documents custom db keys as acceptable;
   untested.
-- Whether EAC's installer works through pkexec on SteamOS Desktop Mode (it needs a `deck` password).
+- The exact files EAC's installer writes (they ship with the game). eacsteam recognises EAC by
+  what appears in the overlay's upper dir (unit names containing "anticheat" or starting "eac").
+- Whether the launcher's bootstrapper uses plain `pkexec` (our polkit rule covers
+  `org.freedesktop.policykit.exec` for the active local desktop user during the window).
+
+## Easy Anti-Cheat install (built in)
+
+The launcher's anti-cheat bootstrapper installs EAC at the first game start, elevated with
+pkexec. In Game Mode pkexec has no password agent, and `deck` often has no password, so
+`eacsteam eac install`:
+1. requires the EAC entry;
+2. writes `/etc/polkit-1/rules.d/49-eacsteam-eac-install.rules`, which allows that user's pkexec
+   only while `Date.now() < expiry`, so it is dead at the deadline even if never deleted. A
+   systemd timer also deletes it;
+3. starts Fortnite (the plugin does this through its Steam shortcut, so it shows in Game Mode);
+4. runs a transient watcher (`eac wait`) that closes the window as soon as EAC's unit appears,
+   then enables and starts it. `manage_added_units` keeps it enabled after SteamOS updates.
+
+The window is user-initiated, short and logged (`polkit.log`). It deliberately isn't a
+permanent path-based rule: the game folder is user-writable, so a permanent rule would be a
+standing root escalation.
 
 ## Verified so far
 

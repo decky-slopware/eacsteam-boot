@@ -98,17 +98,21 @@ with Decky's developer "install from zip" option. The plugin lets you:
 * install the **Epic Games Launcher**, then **add it and Fortnite to Steam**
 * check for updates, update, and undo the last update
 
-## Epic Games Launcher and Fortnite
+## Epic Games Launcher, Easy Anti-Cheat and Fortnite
+
+All built in. The setup wizard's last step does it, or the Decky plugin's buttons, or:
 
 ```bash
-sudo eacsteam epic install --apply
+sudo eacsteam epic install --apply     # Epic's official AppImage, wrapper, launcher links
+sudo eacsteam eac install --apply      # on the EAC entry: gets Easy Anti-Cheat installed
 ```
 
-This downloads Epic's official AppImage to `~/Applications`, adds a small wrapper, and registers
-`com.epicgames.launcher://` links. Start the launcher the first time while booted into
-**SteamOS EAC**, in Desktop Mode, and start Fortnite once from there. The launcher then installs
-Easy Anti-Cheat and asks for the `deck` password; if you've never set one, run `passwd` first.
-After that, Fortnite starts from Game Mode through the Steam shortcut the plugin adds.
+`eac install` works in Game Mode and needs no password. It opens a 15-minute approval window:
+a polkit rule that expires by itself. It then starts Fortnite through the launcher, whose
+anti-cheat bootstrapper installs EAC. As soon as EAC's service appears, eacsteam closes the
+window, enables and starts the service, and keeps it enabled across SteamOS updates. You only
+sign in to Epic and install Fortnite yourself. The plugin also adds the launcher and Fortnite
+to your Steam library.
 
 ## Updating eacsteam
 

@@ -85,8 +85,8 @@ function FaShieldAlt (props) {
 
 const getStatus = callable("status");
 const runCheck = callable("check");
-const eacService = callable("eac_service");
-const eacServiceStart = callable("eac_service_start");
+const eacStatus = callable("eac_status");
+const eacStart = callable("eac_start");
 const bootTo = callable("boot");
 const setDefault = callable("set_default");
 const kernelOp = callable("kernel");
@@ -153,7 +153,7 @@ function Content() {
     const [st, setSt] = SP_REACT.useState(null);
     const [err, setErr] = SP_REACT.useState("");
     const [checks, setChecks] = SP_REACT.useState(null);
-    const [units, setUnits] = SP_REACT.useState(null);
+    const [eac, setEac] = SP_REACT.useState(null);
     const [pinned, setPinned] = SP_REACT.useState([]);
     const [epic, setEpic] = SP_REACT.useState(null);
     const refresh = async () => {
@@ -164,9 +164,9 @@ function Content() {
         }
         else
             setErr(r.error.join(" ") || "eacsteam isn't responding");
-        const u = await eacService();
+        const u = await eacStatus();
         if (u.ok)
-            setUnits(u.data);
+            setEac(u.data);
         const e = await epicStatus();
         if (e.ok)
             setEpic(e.data);
@@ -229,11 +229,13 @@ function Content() {
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: async () => { const r = await runCheck(); setChecks(r.data); } }, "Check now")),
             checks?.map((c) => (window.SP_REACT.createElement(DFL.PanelSectionRow, { key: c.requirement },
                 window.SP_REACT.createElement(DFL.Field, { label: `${ICON[c.status] ?? "?"} ${c.requirement}`, description: c.detail })))),
-            units && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.Field, { label: "EAC service" }, units.length ? units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet"))),
-            st?.booted === "eac" && units && units.some((u) => u.active !== "active") && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: async () => { const r = await eacServiceStart(); if (r.ok)
-                        setUnits(r.data); } }, "Start EAC service")))),
+            eac && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.Field, { label: "Easy Anti-Cheat" },
+                    eac.units.length ? eac.units.map((u) => `${u.unit}: ${u.active}`).join(", ") : "not installed yet",
+                    eac.approval_window_open ? " (installing…)" : ""))),
+            eac && eac.booted_eac && eac.units.some((u) => u.active !== "active") && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: async () => { const r = await eacStart(); if (!r.ok)
+                        showText("Couldn't start it", r.output); refresh(); } }, "Start Easy Anti-Cheat")))),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Epic Games / Fortnite" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { label: "Epic Games Launcher" }, epic ? (epic.installed ? "installed" : "not installed") : "…")),
@@ -249,8 +251,24 @@ function Content() {
                             showText("Couldn't add shortcuts", String(e));
                         }
                     } }, "Add launcher and Fortnite to Steam"))),
-            epic?.installed && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.Field, { label: "First start", description: "Once, on the EAC entry in Desktop Mode: open the launcher, sign in, install Fortnite and start it. The launcher installs Easy Anti-Cheat (it asks for the deck password; set one with `passwd` if you never did)." })))),
+            epic?.installed && eac && eac.units.length === 0 && (window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => {
+                        if (!eac.booted_eac) {
+                            reboot("eac", "SteamOS EAC (Easy Anti-Cheat installs from there)");
+                            return;
+                        }
+                        planThenApply("eac-install", "Install Easy Anti-Cheat", async () => {
+                            // Start Fortnite through Steam so it shows in Game Mode; the launcher's
+                            // bootstrapper installs EAC while eacsteam's approval window is open.
+                            const added = await addShortcuts(epic.shortcuts).catch(() => []);
+                            const known = JSON.parse(localStorage.getItem(SHORTCUT_KEY) ?? "{}");
+                            const id = known["Fortnite"];
+                            if (id)
+                                SteamClient.Apps.RunGame(((BigInt(id) << 32n) | 0x02000000n).toString(), "", -1, 100);
+                            toaster.toast({ title: "eacsteam", body: `${added.length ? "Added to Steam. " : ""}Sign in and start Fortnite; EAC installs without a password for 15 minutes.` });
+                            refresh();
+                        });
+                    } }, "Install Easy Anti-Cheat")))),
         installed && (window.SP_REACT.createElement(DFL.PanelSection, { title: "Maintenance" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => planThenApply("repair", "Repair", refresh) }, "Repair")),

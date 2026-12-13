@@ -32,6 +32,8 @@ ACTIONS = {
     "epic-install": ["epic", "install"],
     "epic-update": ["epic", "update"],
     "epic-uninstall": ["epic", "uninstall"],
+    "eac-install": ["eac", "install", "--no-launch"],
+    "eac-cancel": ["eac", "cancel"],
     "self-update": ["self-update"],
     "self-update-master": ["self-update", "--channel", "master"],
     "self-rollback": ["self-update", "--rollback"],
@@ -91,11 +93,12 @@ class Plugin:
     async def kernels_available(self):
         return await run_json("kernels", "available")
 
-    async def eac_service(self):
-        return await run_json("eac-service")
+    async def eac_status(self):
+        return await run_json("eac")
 
-    async def eac_service_start(self):
-        return await run_json("eac-service", "start")
+    async def eac_start(self):
+        r = await run("eac", "start", "--apply")
+        return {"ok": r["code"] == 0, "output": r["stderr"] + r["stdout"]}
 
     async def update_check(self):
         return await run_json("self-update", "--check")
