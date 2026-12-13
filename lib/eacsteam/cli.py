@@ -423,6 +423,7 @@ What happens (each step asks first; nothing is changed in a dry run):
   4. ask the firmware to trust the kernel vendor's key (one screen after a reboot)
   5. enroll the keys (you clear the factory keys in the BIOS first; we guide you)
   6. turn Secure Boot on, reboot into "SteamOS EAC", and check everything
+  7. install the Epic Games Launcher (and add it and Fortnite to Steam from the Decky plugin)
 """
 
 
@@ -490,6 +491,11 @@ def cmd_setup(args):
         print(check.format_results(res))
         st["setup_step"] = "done"
         save_state(st)
+        step("7. Epic Games Launcher")
+        if not epic.status()["installed"]:
+            print("Last step: `sudo eacsteam epic install --apply` (or 'Install launcher' in the Decky plugin).")
+        else:
+            print("The Epic Games Launcher is installed. Have fun!")
 
 
 def boot_next_ours(acts):

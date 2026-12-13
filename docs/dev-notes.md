@@ -154,3 +154,8 @@ Global: --json (for the Decky backend), -q. Write commands are dry runs unless -
   still be rolled back (that exact skew happened in testing).
 - Plugin zip: scripts/package-decky.sh → build/eacsteam-<ver>-decky.zip (attach to GitHub releases
   as *decky.zip so self-update finds it).
+- EAC unit persistence: EAC's enable symlink lives in /etc (*.wants), not on the keep list, so an
+  update could silently disable EAC. `mounts.manage_added_units` remembers enabled units in
+  state.json (eac_units_enabled) and re-enables + starts them on the next EAC boot.
+- tests/test_mounts.py (root + overlayfs; skips otherwise): writable overlay only ADDS (shadowing
+  file quarantined, SteamOS file stays visible), modules overlay shows vendor + Valve trees, ro.

@@ -27,7 +27,8 @@ import shutil
 import time
 
 from . import artifacts
-from .common import STATE, CMDLINE_MARKER, Error, is_readonly_mount, load_config, log, read_text, run, warn
+from .common import (STATE, CMDLINE_MARKER, Error, is_readonly_mount, load_config, load_state, log, read_text,
+                     run, save_state, warn)
 
 
 def booted_entry():
@@ -71,8 +72,7 @@ def _prune_upper(upper, lower, quarantine):
     return moved
 
 
-def mount_modules(kver):
-    target = "/usr/lib/modules"
+def mount_modules(kver, target="/usr/lib/modules"):
     if os.path.isdir(os.path.join(target, kver)):
         log(f"{target}/{kver} already present")
         return True
@@ -125,11 +125,35 @@ def eac_boot_setup():
     # Units EAC installed into the writable unit directory weren't visible when
     # systemd started: load them, and start the ones that are enabled.
     run(["systemctl", "daemon-reload"], check=False)
+    manage_added_units()
+
+
+def manage_added_units():
+    """Start units EAC installed (they live in our overlay's upper dir), and keep
+    them enabled: their enable symlinks sit in /etc, which a SteamOS update may
+    drop, so eacsteam remembers what was enabled and re-enables it."""
     upper, _, _ = overlay_dirs("/usr/lib/systemd/system")
-    if os.path.isdir(upper):
-        for f in sorted(os.listdir(upper)):
-            if f.endswith((".service", ".socket", ".timer", ".path")):
-                p = run(["systemctl", "is-enabled", f], check=False)
-                if p.stdout.strip() == "enabled":
-                    run(["systemctl", "start", "--no-block", f], check=False)
-                    log(f"started enabled unit {f}")
+    if not os.path.isdir(upper):
+        return []
+    st = load_state()
+    remembered = set(st.get("eac_units_enabled", []))
+    started = []
+    for f in sorted(os.listdir(upper)):
+        if not f.endswith((".service", ".socket", ".timer", ".path")):
+            continue
+        state = run(["systemctl", "is-enabled", f], check=False).stdout.strip()
+        if state == "enabled":
+            remembered.add(f)
+        elif f in remembered and state in ("disabled", ""):
+            run(["systemctl", "enable", f], check=False)
+            log(f"re-enabled {f} (its enable link was lost, probably by a SteamOS update)")
+        else:
+            continue
+        run(["systemctl", "start", "--no-block", f], check=False)
+        log(f"started {f}")
+        started.append(f)
+    remembered &= set(os.listdir(upper))
+    if sorted(remembered) != st.get("eac_units_enabled"):
+        st["eac_units_enabled"] = sorted(remembered)
+        save_state(st)
+    return started

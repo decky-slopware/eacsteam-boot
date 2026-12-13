@@ -121,8 +121,9 @@ class Efi(unittest.TestCase):
         self.assertEqual(owners, {str(efi.SHIM_GUID).lower()} if isinstance(efi.SHIM_GUID, str) else owners)
 
     def test_boot_entries_from_fake_efivars(self):
-        d = os.environ["EACSTEAM_EFIVARS"]
+        d = os.path.join(_TMP, "efivars")
         os.makedirs(d, exist_ok=True)
+        efi.EFIVARS = d  # another test module may have imported efi first
         g = efi.EFI_GLOBAL
 
         def var(name, data):
@@ -151,7 +152,8 @@ class Initrd(unittest.TestCase):
         md = os.path.join(root, "usr", "lib", "modules", kver)
         os.makedirs(os.path.join(md, "kernel", "fs"))
         for n in ("overlay", "a-dep", "b"):
-            open(os.path.join(md, "kernel", "fs", f"{n}.ko"), "wb").write(b"\x7fELF" + n.encode())
+            with open(os.path.join(md, "kernel", "fs", f"{n}.ko"), "wb") as f:
+                f.write(b"\x7fELF" + n.encode())
         with open(os.path.join(md, "modules.dep"), "w") as f:
             f.write("kernel/fs/overlay.ko: kernel/fs/a-dep.ko\nkernel/fs/a-dep.ko:\nkernel/fs/b.ko:\n")
         with open(os.path.join(md, "modules.builtin"), "w") as f:
@@ -163,8 +165,10 @@ class Initrd(unittest.TestCase):
 
         tree = tempfile.mkdtemp(dir=_TMP)
         os.makedirs(os.path.join(tree, "usr/lib"))
-        open(os.path.join(tree, "usr/lib/x"), "w").write("hi")
-        open(os.path.join(tree, "init"), "w").write("#!/bin/sh")
+        with open(os.path.join(tree, "usr/lib/x"), "w") as f:
+            f.write("hi")
+        with open(os.path.join(tree, "init"), "w") as f:
+            f.write("#!/bin/sh")
         os.chmod(os.path.join(tree, "init"), 0o755)
         os.symlink("usr/lib", os.path.join(tree, "lib"))
         a1 = initrd.newc_archive(tree)
