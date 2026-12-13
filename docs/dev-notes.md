@@ -151,6 +151,10 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   shuts down its services but never exits → Type=notify start times out (90 s) → restart loop.
   Fixed by the same _static_nodes()/modprobe uinput. (Also ENOENT but harmless:
   hwmon*/device/pp_power_profile_mode "GPU power profile", /sys/class/ieee80211/dev/index.)
+- Fourth EAC boot (d544806): Game Mode fast, gamepad works (InputPlumber deck-uhid target),
+  user steamos-manager OK. `check` on the EAC entry, SB still off: 10/12 — only fails are
+  SecureBoot=0 and the PCR 7 db-authority warn (expected while SB is off). Bazzite modules
+  signed 'Universal Blue', lockdown/kexec/BPF LSM/IOMMU pass. Next: `setup` (keys/MOK/SB).
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
