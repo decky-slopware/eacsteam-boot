@@ -102,6 +102,9 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - recon.sh + docs/recon.md written (not yet run on the device; ask the maintainer to run it).
 - Recon from the device (SteamOS 3.10.1) → fixes: steamenv_boot/--part-uuid parsing, steamos.efi=,
   automount triggering (/esp, /efi), sysext ordering, always-overlay. 23 unit tests OK.
+- First device run: `check` as expected on stock boot (3/12). `setup` dry run crashed (ESP size of
+  undownloaded files) → fixed; dry run now previews downloads, menu (sync.describe_plan, read-only,
+  slot_boot_info(stash=False)), exact efibootmgr cmd, steps 3-7. Test SetupDryRun.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
