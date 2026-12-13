@@ -6,16 +6,16 @@ checks, used by Fortnite for example, then pass. Your normal SteamOS entry keeps
 
 ## Status
 
-Early, but it runs on real hardware. On a ROG Ally X with stock SteamOS:
+Early, but **Fortnite works**. On a ROG Ally X with stock SteamOS:
 
-* **Works:** the EAC entry boots Bazzite's kernel with Secure Boot on (factory keys plus Universal
-  Blue's MOK), and `eacsteam check` passes all 12 of Epic's published requirements. Game Mode comes
-  up in about the time stock takes, with the gamepad (InputPlumber), Wi-Fi, zram and TDP control
-  working. Easy Anti-Cheat's service installs through Epic's standalone setup.
-* **In progress:** Fortnite's first start found the command line missing `intel_iommu=on` (EAC
-  checks for it literally, even on AMD). That's fixed; retest pending.
-* **Not tried on the device yet:** the one-pass setup and the new Decky UI end to end, sleep and
-  wake, owner keys (the Valve-kernel Secure Boot entry), a SteamOS update while installed.
+* **Works:** Fortnite starts and plays with Easy Anti-Cheat. The EAC entry boots Bazzite's kernel
+  with Secure Boot on (factory keys plus Universal Blue's MOK), and `eacsteam check` passes all 12
+  of Epic's published requirements. Game Mode comes up in about the time stock takes, with the
+  gamepad (InputPlumber), Wi-Fi, zram and TDP control working. Easy Anti-Cheat's service installs
+  through Epic's standalone setup.
+* **Not tried on the device yet:** the one-pass setup and the Decky plugin end to end on a fresh
+  install, sleep and wake, owner keys (the Valve-kernel Secure Boot entry), a SteamOS update
+  while installed.
 * **Not for the Steam Deck** (see below).
 
 Unit tests cover the logic; the Secure Boot chain is also tested in QEMU + OVMF + swtpm with the
@@ -218,7 +218,7 @@ BIOS. To remove Universal Blue's MOK, use `mokutil --delete` or MokManager.
 - [x] SB on (factory keys): the EAC entry boots, `eacsteam check` passes 12/12
 - [x] Game Mode on the EAC entry: gamepad, Wi-Fi, TDP
 - [x] Easy Anti-Cheat's service installs (standalone, sysext)
-- [ ] Fortnite gets past the anti-cheat (`intel_iommu=on` fix pending a retest)
+- [x] Fortnite gets past the anti-cheat and plays
 - [ ] Sleep and wake, audio, brightness on the EAC entry
 - [ ] One-pass setup and the Decky plugin, end to end on a fresh install
 - [ ] Owner keys: enrolment verified, ASUS certs and dbx kept, Valve-kernel entry boots

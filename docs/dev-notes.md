@@ -16,8 +16,7 @@ Where things stand on the maintainer's ROG Ally X (stock SteamOS 3.x, image A, r
 - Decky plugin installed from a zip built with scripts/package-decky.sh (an old 0.1.0 build).
 
 Waiting on the device (next things to learn):
-1. Does Fortnite pass EAC now? First start said "requires iommu.passthrough=0 and intel_iommu=on";
-   intel_iommu=on is added (needs a sync + reboot). Next suspect if it fails: no `root=`. Logs: ~/.cache/com.epicgames.easyanticheat/service.log,
+1. Fortnite: WORKS (2026-12-14). No `root=` needed. Logs: ~/.cache/com.epicgames.easyanticheat/service.log,
    `journalctl -u easyanticheat_eos`.
 2. Cold boot with SB on: BootOrder tries stock SteamOS first (fails SB verification). Does the
    ASUS firmware fall through to Boot0001 or stop? If it stops, needs a maintainer decision about
@@ -328,6 +327,8 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   eacsteam's entry first in BootOrder (+ eacsteam menu default) or puts SteamOS's \EFI\steamos\
   entries first and ours last. status.firmware_default. Device BootOrder seen 2026-12-13:
   0000 SteamOS, 0005 UEFI OS (\EFI\BOOT\BOOTX64.EFI), 0001 eacsteam, 0002 Windows.
+- **2026-12-14: Fortnite works** on the Ally X (EAC entry, SB on, factory keys + ublue MOK,
+  standalone EAC service) after the menu got intel_iommu=on + module.sig_enforce=1.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
