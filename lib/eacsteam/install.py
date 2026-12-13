@@ -17,6 +17,7 @@ with STATE/app/current pointing at the active one; units call STATE/bin/eacsteam
 
 import json
 import os
+import sys
 import shutil
 import tarfile
 import time
@@ -232,9 +233,15 @@ def install_esp(actions, esp, home_uuid, state_rel, assume_yes):
     if actions.apply and not confirm(f"Write {', '.join(todo)} to {esp_dir(esp)}?", assume_yes):
         raise Error("cancelled; nothing was written to the ESP")
     m = load_manifest()
-    if actions.apply and not m.get("esp_backup"):
-        m["esp_backup"] = backup_esp(esp)
-        save_manifest(m)
+    if not m.get("esp_backup"):
+        used = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(esp) for f in fs)
+        actions.do(f"back up the whole ESP ({used >> 10} KiB) to {STATE}/backup/esp-<date>.tar", lambda: None)
+        if actions.apply:
+            m["esp_backup"] = backup_esp(esp)
+            save_manifest(m)
+    if not actions.apply:
+        print("  grub.cfg stub (exact contents):\n" + "".join(f"    | {l}\n" for l in stub.splitlines()),
+              file=sys.stderr, end="")
 
     def write():
         os.makedirs(esp_dir(esp), exist_ok=True)
@@ -288,6 +295,13 @@ def install_boot_entry(actions, esp, assume_yes):
         raise Error("cancelled; no boot entry was created")
     actions.cmd(cmd, f"create firmware entry '{BOOT_LABEL}'")
     if not actions.apply:
+        order = efi.boot_order()
+        if order:
+            cur = ",".join(f"{n:04X}" for n in order)
+            print(f"  [dry run] append the new entry to the end of BootOrder\n"
+                  f"      $ efibootmgr --bootorder {cur},<new>", file=sys.stderr)
+        else:
+            print("  [dry run] BootOrder is empty: the new entry would NOT be added to it", file=sys.stderr)
         return None
     new = our_entries()
     if not new:
