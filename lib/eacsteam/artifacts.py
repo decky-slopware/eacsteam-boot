@@ -14,6 +14,8 @@ import contextlib
 import hashlib
 import json
 import os
+import time
+import sys
 import re
 import shutil
 import tempfile
@@ -38,6 +40,41 @@ def store(*parts):
 # --- download ---------------------------------------------------------------------
 
 
+class _Progress:
+    """Download progress on stderr: a live line on a terminal, a line every
+    ~10% otherwise (journal, Decky). Silent for small files."""
+
+    def __init__(self, total):
+        self.total, self.got, self.last = total, 0, -1
+        self.tty = sys.stderr.isatty()
+        self.t0 = time.monotonic()
+        self.show = total == 0 or total > (8 << 20)
+
+    def add(self, n):
+        self.got += n
+        if not self.show:
+            return
+        mib = self.got >> 20
+        if self.total:
+            pct = self.got * 100 // self.total
+            step = pct if self.tty else pct // 10
+            if step == self.last:
+                return
+            self.last = step
+            rate = self.got / max(time.monotonic() - self.t0, 0.1) / (1 << 20)
+            msg = f"  {mib} / {self.total >> 20} MiB ({pct}%, {rate:.1f} MiB/s)"
+        else:
+            if mib // 10 == self.last:
+                return
+            self.last = mib // 10
+            msg = f"  {mib} MiB"
+        print(("\r" + msg + "   ") if self.tty else msg, end="" if self.tty else "\n", file=sys.stderr, flush=True)
+
+    def done(self):
+        if self.show and self.tty:
+            print(file=sys.stderr)
+
+
 def download(url, sha256=None, headers=None):
     """Download into STATE/cache (resumes nothing; small enough). Verifies sha256.
 
@@ -55,9 +92,13 @@ def download(url, sha256=None, headers=None):
     h = hashlib.sha256()
     try:
         with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as out:
+            total = int(r.headers.get("Content-Length") or 0)
+            prog = _Progress(total)
             for chunk in iter(lambda: r.read(1 << 20), b""):
                 h.update(chunk)
                 out.write(chunk)
+                prog.add(len(chunk))
+            prog.done()
     except OSError as e:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
@@ -174,6 +215,7 @@ def fetch_kernel(kid, spec=None, extra_kmods=()):
     with staging(final) as tmp, tempfile.TemporaryDirectory(dir=STATE) as work:
         archive = download(spec["url"], spec.get("sha256"), spec.get("headers"))
         root = os.path.join(tmp, "root")
+        log(f"verified; unpacking {spec.get('title', kid)} (kernel + modules, can take a minute)")
         if spec["vendor"] == "bazzite":
             meta = _unpack_bazzite(archive, work, root, tmp, spec, extra_kmods)
         elif spec["vendor"] == "cachyos":
@@ -181,6 +223,7 @@ def fetch_kernel(kid, spec=None, extra_kmods=()):
         else:
             raise Error(f"unknown vendor {spec['vendor']}")
         _normalise(root, spec["kver"])
+        log("indexing kernel modules (depmod)")
         run(["depmod", "-b", root, spec["kver"]])
         meta.update({"id": kid, "vendor": spec["vendor"], "title": spec.get("title", kid),
                      "kver": spec["kver"], "trust": spec["trust"],
