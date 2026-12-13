@@ -138,6 +138,14 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   has no hid_asus_ally (xpad-style device instead; to confirm on stock: `lsusb -t`).
   **Unverified** fix candidates: `module_blacklist=hid_asus_ally` on EAC entries, or just a
   late InputPlumber start (timing) that the early unit already fixes. Runtime test asked.
+- Third EAC boot (early unit): graphical.target after 9.0 s userspace (was 96 s), zram0 swap
+  OK. InputPlumber starts at 7 s but `Error creating target device: NotFound` → virtual pads
+  never created → 38k `TrySendError(Closed)`. Cause: Fedora builds uinput/uhid as modules
+  (Neptune: built in); kmod-static-nodes ran before the modules mount, so /dev/uinput,
+  /dev/uhid (and fuse etc.) static nodes don't exist. Fix: eac_boot_early → _static_nodes()
+  (kmod static-nodes → /run/tmpfiles.d, systemd-tmpfiles --prefix=/dev --create --boot,
+  modprobe uinput uhid). hid_asus_ally is fine (InputPlumber uses hidraw + evdev).
+  Also seen: rog_ally driver "Could not set apply_all" (asus_armoury sysfs differs; harmless?).
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

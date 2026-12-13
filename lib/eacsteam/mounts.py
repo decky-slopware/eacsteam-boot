@@ -127,11 +127,29 @@ def _replay_devices():
     run(["udevadm", "trigger", "--type=devices", "--action=add"], check=False)
 
 
+# Modules whose /dev nodes userspace opens directly (InputPlumber and Steam Input create
+# virtual gamepads through uinput/uhid). Neptune builds them in; Fedora kernels build them
+# as modules, and their static nodes were never created (see _static_nodes).
+DEVNODE_MODULES = ("uinput", "uhid")
+
+
+def _static_nodes():
+    # kmod-static-nodes.service ran before the vendor modules were visible, so /dev has no
+    # nodes like /dev/uinput, /dev/uhid, /dev/fuse (opening such a node is what autoloads its
+    # module). Redo what kmod-static-nodes + systemd-tmpfiles-setup-dev do, for this kernel.
+    os.makedirs("/run/tmpfiles.d", exist_ok=True)
+    run(["kmod", "static-nodes", "--format=tmpfiles",
+         "--output=/run/tmpfiles.d/static-nodes.conf"], check=False)
+    run(["systemd-tmpfiles", "--prefix=/dev", "--create", "--boot"], check=False)
+    run(["modprobe", "-a", *DEVNODE_MODULES], check=False)
+
+
 def eac_boot_early():
     if booted_entry() != "eac":
         log("not the EAC entry; nothing to do")
         return
     if mount_modules(os.uname().release):
+        _static_nodes()
         _replay_devices()
 
 
