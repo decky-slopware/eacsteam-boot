@@ -3,8 +3,11 @@
 
 Uses eacsteam's own code for everything it can: fetching and verifying shim,
 grub and kernels, creating owner keys with sbctl, signing the "Valve kernel"
-copy, building initrd add-ons and generating the stub and menu. Only SteamOS
-itself is faked: efi-A holds a tiny busybox "Valve initramfs" whose /init
+copy, building initrd add-ons, copying kernels to the ESP and generating the
+stub and menu (all into a staging ESP via EACSTEAM_ESP). The disk mirrors the
+Ally X: /home is ext4 with casefold (unreadable for grub), so everything grub
+needs must come from the ESP. Only SteamOS itself is faked: a btrfs "rootfs-A"
+holds a tiny busybox "Valve initramfs" whose /init
 prints what EAC checks (lockdown, LSMs, kexec, Secure Boot, the add-on's
 modules) and powers off.
 
@@ -16,7 +19,7 @@ Scenarios (each gets its own firmware variables and disk):
   sb-off        no keys (Setup Mode, SB off)      -> Bazzite kernel boots (nothing breaks with SB off)
 
 Needs: qemu-system-x86_64, OVMF 4M secboot images, swtpm, mkfs.vfat, mtools,
-mkfs.ext4, sgdisk, busybox (static), bsdtar, depmod, virt-fw-vars
+mkfs.ext4 (casefold), mkfs.btrfs, sgdisk, busybox (static), bsdtar, depmod, virt-fw-vars
 (pip install virt-firmware). Root not required. TCG works but is slow:
     python3 tests/vm/run.py [--only NAME ...] [--seed DIR] [--jobs N]
 --seed DIR: files to pre-load into the download cache (matched by sha256).
@@ -41,16 +44,17 @@ OUT = os.environ.get("EACSTEAM_VM_OUT", os.path.join(HERE, "out"))
 os.environ["EACSTEAM_STATE"] = os.path.join(OUT, "state")
 sys.path.insert(0, os.path.join(REPO, "lib"))
 
-from eacsteam import artifacts, bootcfg, initrd, secureboot, sync  # noqa: E402
-from eacsteam.common import STATE, Actions, load_config  # noqa: E402
+from eacsteam import artifacts, bootcfg, initrd, install, secureboot, sync  # noqa: E402
+from eacsteam.common import ESP_BOOT_REL, STATE, Actions, load_config  # noqa: E402
 
 OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd"
 OVMF_VARS_MS = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"
 OVMF_VARS_EMPTY = "/usr/share/OVMF/OVMF_VARS_4M.fd"
 SHIM_GUID = "605dab50-e046-4300-abb6-3dd810dd8b23"
 OWNER_GUID = "a7f3e3a2-6b1e-4c3d-9a63-0b4c4b4d0e11"
-UUID_ESP, UUID_EFIA, UUID_HOME = "1234ABCD", "5678ABCD", "8f2a6d1e-6b55-4f0c-9b1c-2a5e3c7d9e01"
-STATE_REL = "/.eacsteam"
+UUID_ESP, UUID_HOME = "1234ABCD", "8f2a6d1e-6b55-4f0c-9b1c-2a5e3c7d9e01"
+UUID_ROOTFS = "3c1f7a52-9d4e-4b8a-a6f1-5e2d7c9b0a13"
+ESP_FS_UUID = f"{UUID_ESP[:4]}-{UUID_ESP[4:]}"   # how grub and blkid spell a FAT serial
 VALVE_ARGS = ["console=ttyS0,115200", "panic=-1", "loglevel=4", "iommu=pt", "amd_iommu=off", "rd.systemd.gpt_auto=no"]
 BAZZITE = "bazzite-7.2.9-ogc3.1.fc44"
 CACHY = "cachyos-eac-7.3.7-3"
@@ -153,8 +157,8 @@ def prepare():
 def fake_info(valve):
     return {
         "slot": "A", "kernel": "/boot/vmlinuz-linux-neptune", "args": VALVE_ARGS,
-        "initrds": ["/boot/initramfs-valve.img"], "files_on": "efi", "files_dev": "/dev/fake",
-        "files_uuid": f"{UUID_EFIA[:4]}-{UUID_EFIA[4:]}",
+        "initrds": ["/boot/initramfs-valve.img"], "files_on": "rootfs", "files_dev": "/dev/fake",
+        "files_uuid": UUID_ROOTFS,
         "kernel_sha256": hashlib.sha256(open(valve, "rb").read()).hexdigest(),
         "kernel_bytes_path": valve,
     }
@@ -166,59 +170,56 @@ def build_disk(name, sc, valve):
     os.makedirs(d)
     cfg = load_config()
     cfg["DEFAULT_ENTRY"] = "fwsetup" if sc.get("via_grubenv") else sc["entry"]
-    cfg["SB_ENTRY"] = "yes"
+    cfg["SB_ENTRY"] = "yes" if sc["entry"] == "sb" else "no"
     st = {"active_kernel": sc["default"]}
-    home_uuid = UUID_HOME
-    entries = sync.plan_entries(cfg, st, fake_info(valve), home_uuid, STATE_REL)
+
+    # Staging ESP, filled by eacsteam's own code exactly as on the device.
+    stage = os.path.join(d, "esp")
+    os.makedirs(os.path.join(stage, "EFI", "eacsteam"))
+    os.environ["EACSTEAM_ESP"] = stage
+    chain = artifacts.chain_dir()
+    for f in install.ESP_FILES:
+        shutil.copyfile(os.path.join(chain, f), os.path.join(stage, "EFI", "eacsteam", f))
+    with open(os.path.join(stage, "EFI", "eacsteam", "grub.cfg"), "w") as f:
+        f.write(bootcfg.esp_stub(ESP_FS_UUID, ESP_BOOT_REL))
+    install.install_esp_kernels(Actions(True), [k["id"] for k in artifacts.installed_kernels()], True)
+    entries = sync.plan_entries(cfg, st, fake_info(valve), ESP_FS_UUID, ESP_BOOT_REL)
     ids = [e["id"] for e in entries]
     assert sc["entry"] in ids, (sc["entry"], ids)
     default = sc["entry"] if not sc.get("via_grubenv") else "eac-" + (CACHY if sc["default"] == BAZZITE else BAZZITE)
-    menu = bootcfg.menu(entries, default, 2, STATE_REL, home_uuid)
-
-    # /home: only the files grub reads (kernels, add-ons, menu, grubenv, signed copy).
-    home = os.path.join(d, "home")
-    es = os.path.join(home, STATE_REL.lstrip("/"))
-    for e in entries:
-        for uuid, path in [(e["kernel_fs_uuid"], e["kernel"])] + list(e["initrds"]):
-            if uuid != home_uuid:
-                continue
-            src = os.path.join(STATE, path[len(STATE_REL) + 1:])
-            dst = os.path.join(home, path.lstrip("/"))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(src, dst)
-    os.makedirs(os.path.join(es, "boot"), exist_ok=True)
-    with open(os.path.join(es, "boot", "grub.cfg"), "w") as f:
-        f.write(menu)
-    with open(os.path.join(es, "boot", "grubenv"), "wb") as f:
+    with open(os.path.join(stage, "EFI", "eacsteam", "menu.cfg"), "w") as f:
+        f.write(bootcfg.menu(entries, default, 2, ESP_BOOT_REL, ESP_FS_UUID))
+    with open(os.path.join(stage, "EFI", "eacsteam", "grubenv"), "wb") as f:
         f.write(bootcfg.grubenv({"next_entry": sc["entry"] if sc.get("via_grubenv") else ""}))
+    for e in entries:   # every file the menu names must be in the staging ESP or on rootfs
+        for uuid, path in [(e["kernel_fs_uuid"], e["kernel"])] + list(e["initrds"]):
+            assert uuid in (ESP_FS_UUID, UUID_ROOTFS), (uuid, path)
+            if uuid == ESP_FS_UUID:
+                assert os.path.isfile(os.path.join(stage, path.lstrip("/"))), path
 
-    size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(home) for f in fs)
-    home_mb = size // (1 << 20) + 64
-    sh("truncate", "-s", f"{home_mb}M", os.path.join(d, "home.img"))
-    sh("mkfs.ext4", "-q", "-F", "-L", "home", "-U", home_uuid, "-d", home, os.path.join(d, "home.img"))
-
-    # ESP: exactly what `eacsteam install` writes.
+    size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(stage) for f in fs)
     esp = os.path.join(d, "esp.img")
-    sh("truncate", "-s", "64M", esp)
-    sh("mkfs.vfat", "-n", "esp", "-i", UUID_ESP, esp, stdout=subprocess.DEVNULL)
-    sh("mmd", "-i", esp, "::/EFI", "::/EFI/eacsteam")
-    chain = artifacts.chain_dir()
-    for f in ("shimx64.efi", "mmx64.efi", "grubx64.efi"):
-        sh("mcopy", "-i", esp, os.path.join(chain, f), f"::/EFI/eacsteam/{f}")
-    stub = os.path.join(d, "stub.cfg")
-    with open(stub, "w") as f:
-        f.write(bootcfg.esp_stub(home_uuid, STATE_REL))
-    sh("mcopy", "-i", esp, stub, "::/EFI/eacsteam/grub.cfg")
+    sh("truncate", "-s", f"{max(256, size // (1 << 20) + 64)}M", esp)
+    sh("mkfs.vfat", "-F", "32", "-n", "esp", "-i", UUID_ESP, esp, stdout=subprocess.DEVNULL)
+    sh("mcopy", "-s", "-i", esp, os.path.join(stage, "EFI"), "::/")
 
-    # efi-A: Valve's initramfs (the real one lives here or on rootfs).
-    efia = os.path.join(d, "efia.img")
-    sh("truncate", "-s", "32M", efia)
-    sh("mkfs.vfat", "-n", "efi", "-i", UUID_EFIA, efia, stdout=subprocess.DEVNULL)
-    sh("mmd", "-i", efia, "::/boot")
-    sh("mcopy", "-i", efia, os.path.join(OUT, "initramfs-valve.img"), "::/boot/initramfs-valve.img")
+    # rootfs-A (btrfs, like SteamOS): Valve's initramfs at /boot.
+    rootfs = os.path.join(d, "rootfs")
+    os.makedirs(os.path.join(rootfs, "boot"))
+    shutil.copyfile(os.path.join(OUT, "initramfs-valve.img"), os.path.join(rootfs, "boot", "initramfs-valve.img"))
+    rimg = os.path.join(d, "rootfs.img")
+    sh("truncate", "-s", "160M", rimg)
+    sh("mkfs.btrfs", "-q", "-f", "-L", "rootfs", "-U", UUID_ROOTFS, "--rootdir", rootfs, rimg, stdout=subprocess.DEVNULL)
+    shutil.rmtree(rootfs)
+
+    # /home as SteamOS formats it: ext4 with casefold, which grub refuses. Nothing on it is used.
+    home = os.path.join(d, "home.img")
+    sh("truncate", "-s", "64M", home)
+    sh("mkfs.ext4", "-q", "-F", "-L", "home", "-U", UUID_HOME, "-O", "casefold,metadata_csum_seed", home)
+    shutil.rmtree(stage)
 
     disk = os.path.join(d, "disk.img")
-    parts = [("esp", esp, "ef00"), ("efi-A", efia, "0700"), ("home", os.path.join(d, "home.img"), "8300")]
+    parts = [("esp", esp, "ef00"), ("rootfs-A", rimg, "8300"), ("home", home, "8300")]
     total = 2048 + sum(os.path.getsize(p) // 512 for _, p, _ in parts) + 2048
     sh("truncate", "-s", str(total * 512), disk)
     start = 2048
@@ -235,7 +236,6 @@ def build_disk(name, sc, valve):
     for img, off in offsets:
         sh("dd", f"if={img}", f"of={disk}", "bs=512", f"seek={off}", "conv=notrunc", "status=none")
         os.unlink(img)
-    shutil.rmtree(home)
 
     # Firmware variables.
     vars_out = os.path.join(d, "vars.fd")

@@ -101,8 +101,9 @@ class Menu(unittest.TestCase):
         self.assertIn("--id firmware", m)
 
     def test_stub(self):
-        s = bootcfg.esp_stub("UUID-1", "/.eacsteam")
-        self.assertIn('configfile "($eachome)/.eacsteam/boot/grub.cfg"', s)
+        s = bootcfg.esp_stub("BD0D-8B3F", "/EFI/eacsteam")
+        self.assertIn("search --no-floppy --fs-uuid --set=eacesp BD0D-8B3F", s)
+        self.assertIn('configfile "($eacesp)/EFI/eacsteam/menu.cfg"', s)
         self.assertIn("exit", s)
         self.assertNotIn("insmod", s)
 
@@ -333,8 +334,8 @@ class SetupDryRun(unittest.TestCase):
             before |= {os.path.join(d, f) for f in fs}
         acts = common.Actions(False)
         buf = io.StringIO()
-        with mock.patch.object(cli, "esp_path", lambda: esp), \
-                mock.patch.object(sync, "home_location", lambda: ("home-uuid", "/.eacsteam")), \
+        with mock.patch.dict(os.environ, {"EACSTEAM_ESP": esp}), \
+                mock.patch.object(install, "esp_stub_text", lambda e: bootcfg.esp_stub("ESP-UUID", "/EFI/eacsteam")), \
                 mock.patch.object(steamos, "selected_slot", lambda: "B"), \
                 mock.patch.object(steamos, "slot_boot_info", lambda slot, **kw: dict(info)), \
                 mock.patch.object(install, "our_entries", lambda: []), \
@@ -352,9 +353,54 @@ class SetupDryRun(unittest.TestCase):
         self.assertIn("lockdown=integrity", text)
         self.assertIn("EAC entry drops:   amd_iommu=off", text)
         self.assertIn("[dry run] write shimx64.efi", text)
+        self.assertIn("/EFI/eacsteam/menu.cfg", text)
+        self.assertIn("kernels/ (asks first)", text)
         self.assertIn("$ efibootmgr --create-only --disk /dev/nvme0n1 --part 1", text)
         self.assertEqual(os.listdir(esp), [], "dry run wrote to the ESP")
         after = set()
         for d, _, fs in os.walk(STATE):
             after |= {os.path.join(d, f) for f in fs}
         self.assertEqual(after - before, set(), "dry run wrote to STATE")
+
+
+class EspKernels(unittest.TestCase):
+    """sync never copies kernels to the ESP: a stale active kernel stops it
+    (old menu kept), stale others are left out of the menu."""
+
+    def plan(self, stale):
+        from unittest import mock
+        from eacsteam import sync
+        ks = [{"id": "a", "title": "A", "kver": "1"}, {"id": "b", "title": "B", "kver": "2"}]
+        info = {"slot": "A", "args": ["quiet"], "initrds": ["/boot/i.img"], "files_uuid": "R"}
+        cfg = {"LSM": "lockdown,bpf", "EARLY_MODULES": "", "DEFAULT_ENTRY": "eac", "SB_ENTRY": "no"}
+        with mock.patch.object(sync.artifacts, "installed_kernels", lambda: ks), \
+                mock.patch.object(sync, "ensure_addon", lambda k, c: {"modules": []}), \
+                mock.patch.object(sync, "esp_kernel_stale", lambda kid: ["x"] if kid in stale else []):
+            return sync.plan_entries(cfg, {"active_kernel": "a"}, info, "ESP-UUID", "/EFI/eacsteam")
+
+    def test_fresh(self):
+        e = self.plan(set())
+        self.assertEqual([x["id"] for x in e], ["eac", "eac-b"])
+        self.assertEqual(e[0]["kernel"], "/EFI/eacsteam/kernels/a/vmlinuz")
+        self.assertEqual(e[0]["kernel_fs_uuid"], "ESP-UUID")
+        self.assertIn(("ESP-UUID", "/EFI/eacsteam/kernels/a/initrd-addon.cpio"), e[0]["initrds"])
+        self.assertIn(("R", "/boot/i.img"), e[0]["initrds"])
+
+    def test_stale_other_dropped(self):
+        self.assertEqual([x["id"] for x in self.plan({"b"})], ["eac"])
+
+    def test_stale_active_refuses(self):
+        from eacsteam.common import Error
+        with self.assertRaises(Error):
+            self.plan({"a"})
+
+    def test_room(self):
+        from unittest import mock
+        from eacsteam import common
+        Usage = type("U", (), {})
+        u = Usage(); u.free = 40 << 20
+        with mock.patch.object(common.shutil, "disk_usage", lambda p: u):
+            common.esp_room_for(7 << 20, "/x")
+            with self.assertRaises(common.Error):
+                common.esp_room_for(9 << 20, "/x")
+            common.esp_room_for(9 << 20, "/x", replacing=2 << 20)

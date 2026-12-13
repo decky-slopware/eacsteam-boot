@@ -18,9 +18,14 @@ firmware → Fedora shim 16.1-7 (MS-signed) → Fedora grub 2.12-81.fc45.
 - grub: no embedded config; reads grub.cfg from its own dir (EFI/eacsteam/);
   prefix /EFI/fedora; 116 builtin modules (search_fs_uuid, ext2, btrfs, configfile,
   loadenv, efifwsetup, tpm, linux, test, blscfg, regexp). Can't load modules from disk under SB.
-- ESP gets only a static stub grub.cfg → `configfile ($home)/.eacsteam/boot/grub.cfg`.
-  Kernels + initrd add-ons live on /home (ext4). Routine syncs never write the ESP.
-- One-shot boot: grubenv on /home (`next_entry`) + efibootmgr BootNext.
+- **/home is unreadable for grub**: SteamOS formats it ext4 `casefold` (+ metadata_csum_seed,
+  orphan_file); grub 2.12 / Fedora fedora-44 have no INCOMPAT_CASEFOLD → refuses the fs. Found on
+  the Ally X 2026-12-13 (stub fell back to "menu not found").
+- So everything grub reads is in <ESP>/EFI/eacsteam/: static grub.cfg (search --fs-uuid <ESP>,
+  configfile menu.cfg), menu.cfg (sync, auto), grubenv, kernels/<id>/{vmlinuz,initrd-addon.cpio}
+  (confirmed copies only), sb/ (SB_ENTRY=yes only; default now "no"). ESP_MIN_FREE 32 MiB.
+  Maintainer chose "menu only" automatic ESP writes. Valve initramfs read from rootfs btrfs.
+- One-shot boot: EFI/eacsteam/grubenv (`next_entry`) + efibootmgr BootNext.
 - "SB entry" = a *copy* of Valve's kernel signed with the owner db key via sbctl, booted
   by our shim+grub. Valve's grub/kernel are never signed or modified.
 
@@ -105,6 +110,9 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - First device run: `check` as expected on stock boot (3/12). `setup` dry run crashed (ESP size of
   undownloaded files) → fixed; dry run now previews downloads, menu (sync.describe_plan, read-only,
   slot_boot_info(stash=False)), exact efibootmgr cmd, steps 3-7. Test SetupDryRun.
+- casefold /home → boot files moved to the ESP (see Boot chain). VM harness now builds a
+  casefold /home, btrfs rootfs-A for Valve's initramfs, and fills a staging ESP with eacsteam's
+  own install_esp_kernels/plan_entries. Old STATE/boot is removed by install/repair.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

@@ -23,6 +23,10 @@ import tempfile
 STATE = os.environ.get("EACSTEAM_STATE", "/home/.eacsteam")
 ESP_DIRNAME = "eacsteam"            # <ESP>/EFI/eacsteam
 BOOT_LABEL = "SteamOS EAC"          # firmware boot entry name
+ESP_BOOT_REL = f"/EFI/{ESP_DIRNAME}"  # the same folder as grub sees it on the ESP
+# Never let eacsteam's writes leave less than this free on the ESP (Valve's updates and
+# the firmware need room too).
+ESP_MIN_FREE = 32 << 20
 CMDLINE_MARKER = "eacsteam.boot"    # eacsteam.boot=eac | eacsteam.boot=sb
 LIB_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(os.path.dirname(LIB_DIR))
@@ -34,7 +38,8 @@ DEFAULT_CONFIG = {
     "TIMEOUT": "3",
     # Offer "SteamOS (Valve kernel, Secure Boot)": a copy of Valve's kernel
     # signed with your own db key. Needs `eacsteam sb create-keys` + enrollment.
-    "SB_ENTRY": "auto",              # auto (when keys exist) | yes | no
+    "SB_ENTRY": "no",                # yes: also a Secure Boot entry for Valve's kernel (writes a
+                                     # ~15 MB signed copy to the ESP after each SteamOS update)
     # LSMs for the EAC kernel. Must contain bpf. Arch/SteamOS default + bpf.
     "LSM": "landlock,lockdown,yama,integrity,bpf",
     # Modules put into the small initrd add-on, needed before /home is mounted
@@ -366,6 +371,23 @@ def fs_uuid(dev):
         if p.returncode == 0 and p.stdout.strip():
             return p.stdout.strip()
     raise Error(f"can't find the filesystem UUID of {dev}")
+
+
+def esp_boot_dir(esp=None):
+    """<ESP>/EFI/eacsteam: shim, grub, the menu, grubenv and the EAC kernels.
+    (/home can't hold them: SteamOS formats it with ext4 casefold, which grub
+    refuses to read.)"""
+    return os.path.join(esp or esp_path(), "EFI", ESP_DIRNAME)
+
+
+def esp_room_for(need, esp=None, replacing=0):
+    """Raise unless writing `need` bytes (minus `replacing` bytes freed) keeps
+    ESP_MIN_FREE free on the ESP."""
+    free = shutil.disk_usage(esp or esp_path()).free + replacing
+    if free - need < ESP_MIN_FREE:
+        raise Error(f"the ESP would drop below {ESP_MIN_FREE >> 20} MiB free ({free >> 20} MiB free, "
+                    f"{need >> 20} MiB needed). Nothing was written; remove a kernel "
+                    "(`eacsteam kernels remove`) or free space on the ESP.")
 
 
 def esp_path():

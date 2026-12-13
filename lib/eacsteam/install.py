@@ -7,7 +7,8 @@ uninstall removes exactly that list:
   /etc/atomic-update.conf.d/eacsteam.conf   SteamOS keep list: since SteamOS 3.6
                                             only /etc files on a keep list
                                             survive an update
-  <ESP>/EFI/eacsteam/{shimx64,mmx64,grubx64}.efi, grub.cfg (static stub)
+  <ESP>/EFI/eacsteam/{shimx64,mmx64,grubx64}.efi, grub.cfg (static stub),
+                    menu.cfg, grubenv, kernels/<id>/, sb/ (see bootcfg)
   one firmware boot entry "SteamOS EAC" (appended to BootOrder, never first)
 
 Valve's files (steamcl, efi-A/B, rootfs, SteamOS/conf, SteamOS's boot entry)
@@ -23,8 +24,9 @@ import tarfile
 import time
 
 from . import __version__, artifacts, bootcfg, efi
-from .common import (BOOT_LABEL, ESP_DIRNAME, REPO_DIR, STATE, Error, atomic_copy, atomic_write, confirm,
-                     esp_path, log, mount_of, run, same_content, sha256_file, step, warn)
+from .common import (BOOT_LABEL, ESP_BOOT_REL, ESP_DIRNAME, REPO_DIR, STATE, Error, atomic_copy, atomic_write,
+                     confirm, esp_path, esp_room_for, fs_uuid, load_config, log, mount_of, run, same_content, sha256_file,
+                     step, warn)
 
 ETC_UNITS = "/etc/systemd/system"
 KEEP_LIST = "/etc/atomic-update.conf.d/eacsteam.conf"
@@ -209,8 +211,12 @@ def esp_problems(esp, stub):
     return out
 
 
-def install_esp(actions, esp, home_uuid, state_rel, assume_yes):
-    stub = bootcfg.esp_stub(home_uuid, state_rel)
+def esp_stub_text(esp):
+    return bootcfg.esp_stub(fs_uuid(mount_of(esp)["source"]), ESP_BOOT_REL)
+
+
+def install_esp(actions, esp, assume_yes):
+    stub = esp_stub_text(esp)
     todo = esp_problems(esp, stub)
     if not todo:
         log(f"{esp_dir(esp)} is up to date")
@@ -222,14 +228,13 @@ def install_esp(actions, esp, home_uuid, state_rel, assume_yes):
         raise Error(f"boot files missing from {chain}; run `sudo eacsteam fetch` first. Nothing was written.")
     else:
         need = ESP_ESTIMATE   # dry run before anything was downloaded
-    free = shutil.disk_usage(esp).free
-    if need > free:
-        raise Error(f"the ESP has {free >> 20} MiB free; eacsteam needs {need >> 20} MiB. Nothing was written.")
+    esp_room_for(need, esp)
     print(f"\nThe EFI system partition ({esp}) gets one new folder, EFI/{ESP_DIRNAME}/, with:\n"
           "  shimx64.efi, mmx64.efi  Fedora's shim and MokManager (signed by Microsoft)\n"
           "  grubx64.efi             Fedora's grub (signed by Fedora)\n"
-          "  grub.cfg                a small stub that loads eacsteam's menu from /home\n"
-          "Nothing else on the ESP changes. The whole ESP is backed up to /home first.")
+          "  grub.cfg                a small stub that loads the menu (menu.cfg) from the same folder\n"
+          "and next, the EAC kernel and the menu (asked separately). Everything stays in that folder;\n"
+          "Valve's files are never touched. The whole ESP is backed up to /home first.")
     if actions.apply and not confirm(f"Write {', '.join(todo)} to {esp_dir(esp)}?", assume_yes):
         raise Error("cancelled; nothing was written to the ESP")
     m = load_manifest()
@@ -259,6 +264,54 @@ def install_esp(actions, esp, home_uuid, state_rel, assume_yes):
 
     actions.do(f"write {', '.join(todo)} to {esp_dir(esp)}", write)
     return todo
+
+
+# --- EAC kernels on the ESP ------------------------------------------------------------------
+
+
+def install_esp_kernels(actions, kids, assume_yes):
+    """Copy kernels (vmlinuz + initrd add-on) to <ESP>/EFI/eacsteam/kernels/<id>/.
+    Asks first; keeps ESP_MIN_FREE free; reads every file back."""
+    from . import sync
+    cfg = load_config()
+    todo = []
+    for kid in kids:
+        sync.ensure_addon(artifacts.kernel_meta(kid), cfg)
+        todo += [(kid, src, dst) for src, dst in sync.esp_kernel_files(kid) if not same_content(src, dst)]
+    if not todo:
+        log("EAC kernels on the ESP are up to date")
+        return []
+    need = sum(os.path.getsize(src) for _, src, _ in todo)
+    freed = sum(os.path.getsize(dst) for _, _, dst in todo if os.path.exists(dst))
+    esp_room_for(need, replacing=freed)
+    print(f"\nCopy the EAC kernel to the ESP ({need >> 20} MiB; grub can't read SteamOS's /home):\n" +
+          "".join(f"  {dst}\n" for _, _, dst in todo), end="")
+    if actions.apply and not confirm(f"Write {len(todo)} file(s) to {esp_dir(esp_path())}/kernels?", assume_yes):
+        raise Error("cancelled; no kernel was copied to the ESP")
+
+    def write():
+        for kid, src, dst in todo:
+            atomic_copy(src, dst)
+            if sha256_file(dst) != sha256_file(src):
+                raise Error(f"{dst} doesn't read back correctly")
+
+    actions.do(f"copy {', '.join(sorted({k for k, _, _ in todo}))} to {esp_dir(esp_path())}/kernels/", write)
+    return todo
+
+
+def remove_esp_kernel(actions, kid):
+    from . import sync
+    d = os.path.join(sync.boot_dir(), sync.esp_kernel_rel(kid))
+    if os.path.isdir(d):
+        actions.do(f"remove {d}", shutil.rmtree, d)
+
+
+def remove_old_home_boot(actions):
+    """eacsteam < 0.2 kept the menu in STATE/boot on /home (unreadable for grub
+    on casefold ext4). Nothing reads it any more."""
+    d = os.path.join(STATE, "boot")
+    if os.path.isdir(d):
+        actions.do(f"remove the old, unused {d}", shutil.rmtree, d)
 
 
 # --- firmware boot entry --------------------------------------------------------------------
@@ -354,11 +407,15 @@ def uninstall(actions, purge=False, assume_yes=False):
         step(f"Removing {esp_dir(esp)}")
         d = esp_dir(esp)
         if os.path.isdir(d):
-            known = set(ESP_FILES) | {"grub.cfg"}
-            extra = [f for f in os.listdir(d) if f not in known and not f.startswith(".tmp-")]
+            known = set(ESP_FILES) | {"grub.cfg", "menu.cfg", "grubenv"}
+            known_dirs = {"kernels", "sb"}
+            extra = [f for f in os.listdir(d) if f not in known | known_dirs and not f.startswith(".tmp-")]
             for f in os.listdir(d):
-                if f in known or f.startswith(".tmp-"):
-                    actions.do(f"remove {os.path.join(d, f)}", os.unlink, os.path.join(d, f))
+                p = os.path.join(d, f)
+                if f in known_dirs and os.path.isdir(p):
+                    actions.do(f"remove {p}/", shutil.rmtree, p)
+                elif f in known or f.startswith(".tmp-"):
+                    actions.do(f"remove {p}", os.unlink, p)
             if extra:
                 warn(f"left {d} in place: it holds files eacsteam didn't write: {', '.join(extra)}")
             else:

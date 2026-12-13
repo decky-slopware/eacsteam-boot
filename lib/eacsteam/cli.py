@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shutil
 import sys
 
 from . import __version__, artifacts, check, eac, efi, epic, install, mok, mounts, secureboot, selfupdate, steamos, sync
@@ -39,6 +40,10 @@ def gather_status():
         "sb_keys_created": secureboot.keys_exist(),
         "esp": esp,
         "esp_installed": bool(esp and os.path.isdir(install.esp_dir(esp))),
+        "esp_free_mib": shutil.disk_usage(esp).free >> 20 if esp else None,
+        "esp_used_by_eacsteam_mib": (sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in
+                                         os.walk(install.esp_dir(esp)) for f in fs) >> 20)
+                                    if esp and os.path.isdir(install.esp_dir(esp)) else 0,
         "boot_entry": [{"num": f"{e['num']:04X}", "in_order": e["num"] in order,
                         "position": order.index(e["num"]) if e["num"] in order else None} for e in entries],
         "etc_problems": install.etc_problems(esp) if esp else None,
@@ -59,7 +64,8 @@ def cmd_status(args):
         f"booted entry:    {s['booted'] or 'stock SteamOS'}",
         f"Secure Boot:     {fmt_bool(s['secure_boot'])}" + ("  (Setup Mode)" if s["setup_mode"] else ""),
         f"own SB keys:     {'created' if s['sb_keys_created'] else 'not yet'}",
-        f"ESP files:       {'installed' if s['esp_installed'] else 'not installed'} ({s['esp'] or 'ESP not found'})",
+        f"ESP files:       {'installed' if s['esp_installed'] else 'not installed'} ({s['esp'] or 'ESP not found'})"
+        + (f", eacsteam uses {s['esp_used_by_eacsteam_mib']} MiB, {s['esp_free_mib']} MiB free" if s["esp"] else ""),
         f"firmware entry:  {', '.join('Boot' + e['num'] for e in s['boot_entry']) or 'none'}",
         f"kernels:         {', '.join(k['id'] for k in s['kernels']) or 'none'}  (active: {s['active_kernel']})",
     ]
@@ -134,6 +140,7 @@ def cmd_kernels(args):
                     raise Error(f"no kernel called {args.id}; see `eacsteam kernels available --online`")
             artifacts.fetch_kernel(args.id, spec, extra_kmods(cfg, args.id))
             warn_trust(args.id)
+            install.install_esp_kernels(Actions(True), [args.id], False)
             sync.sync()
     elif args.action == "remove":
         require_root()
@@ -144,12 +151,14 @@ def cmd_kernels(args):
             if st.get("active_kernel") == args.id:
                 st.pop("active_kernel")
                 save_state(st)
-            sync.sync()
+            sync.sync()   # menu without it first, then its files
+            install.remove_esp_kernel(Actions(True), args.id)
     elif args.action == "select":
         require_root()
         if args.id not in {k["id"] for k in artifacts.installed_kernels()}:
             raise Error(f"{args.id} isn't installed (`eacsteam kernels add {args.id}`)")
         with lock():
+            install.install_esp_kernels(Actions(True), [args.id], False)
             st["active_kernel"] = args.id
             save_state(st)
             warn_trust(args.id)
@@ -179,7 +188,6 @@ def cmd_install(args):
 
 def do_install(acts, assume_yes):
     esp = esp_path()
-    home_uuid, state_rel = sync.home_location()
     step("Installing eacsteam's code to /home")
     install.install_release(acts)
     step("Downloading and verifying shim, grub and the kernel")
@@ -192,19 +200,27 @@ def do_install(acts, assume_yes):
     else:
         for line in artifacts.fetch_plan(None if artifacts.installed_kernels() else default_kernel()):
             print(f"  [dry run] {line}", file=sys.stderr)
-    step("Writing the boot menu to /home")
+    step("Installing systemd units and the SteamOS keep list in /etc")
+    install.install_etc(acts, esp)
+    step("Installing the boot loader on the ESP")
+    install.install_esp(acts, esp, assume_yes)
+    step("Copying the EAC kernel to the ESP")
+    if artifacts.installed_kernels():
+        install.install_esp_kernels(acts, [sync.active_kernel_id(load_config(), load_state())], assume_yes)
+    else:
+        print("  [dry run] copy the downloaded kernel (~20 MiB: vmlinuz + initrd add-on) to "
+              f"{install.esp_dir(esp)}/kernels/ (asks first)", file=sys.stderr)
+    step("Writing the boot menu to the ESP")
     if acts.apply:
         sync.sync()
+        install.remove_old_home_boot(acts)
     else:
         try:
             print("  [dry run] " + sync.describe_plan(), file=sys.stderr)
         except Error as e:
             # Read-only preview; the real run stops here instead of writing a bad menu.
             print(f"  [dry run] PROBLEM: {e}", file=sys.stderr)
-    step("Installing systemd units and the SteamOS keep list in /etc")
-    install.install_etc(acts, esp)
-    step("Installing the boot loader on the ESP")
-    install.install_esp(acts, esp, home_uuid, state_rel, assume_yes)
+        install.remove_old_home_boot(acts)
     step("Adding the firmware boot entry")
     install.install_boot_entry(acts, esp, assume_yes)
 
@@ -218,9 +234,13 @@ def cmd_repair(args):
         install.install_etc(acts, esp)
         if args.etc_only:
             return
-        home_uuid, state_rel = sync.home_location()
         if install.load_manifest().get("esp_files"):
-            install.install_esp(acts, esp, home_uuid, state_rel, args.yes)
+            install.install_esp(acts, esp, args.yes)
+            if artifacts.installed_kernels():
+                install.install_esp_kernels(acts, [k["id"] for k in artifacts.installed_kernels()], args.yes)
+            if acts.apply:
+                sync.sync()
+            install.remove_old_home_boot(acts)
             install.install_boot_entry(acts, esp, args.yes)
         if acts.apply:
             sync.sync()

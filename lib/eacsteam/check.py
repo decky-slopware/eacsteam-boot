@@ -82,10 +82,16 @@ def check_boot_path(r):
         problems.append(f"loader is {loader!r}, not the vendor grub")
     if "eacsteam.boot=eac" not in cmd:
         problems.append("this isn't the EAC entry (no eacsteam.boot=eac on the command line)")
-    if not any(a.startswith("BOOT_IMAGE=") and "/store/kernels/" in a for a in cmd):
-        problems.append("kernel wasn't loaded from eacsteam's kernel store")
+    if not any(a.startswith("BOOT_IMAGE=") and _ours(a) for a in cmd):
+        problems.append("kernel wasn't loaded from eacsteam's kernels on the ESP")
     r.add("boot-path", req, FAIL if problems else PASS,
           "; ".join(problems) or f"Boot{cur:04X} {e.get('label')!r} -> {e.get('path')}; loader {loader or '?'}")
+
+
+def _ours(path):
+    """A kernel path from eacsteam's menu: <ESP>/EFI/eacsteam/kernels/ (or /home's store, before 0.2)."""
+    p = path.lower()
+    return "/efi/eacsteam/kernels/" in p or "/store/kernels/" in p
 
 
 def check_secure_boot(r):
@@ -131,7 +137,7 @@ def check_event_log(r):
     apps = [image_event(d) for p, t, d in events if p == 4 and t == EV_EFI_BOOT_SERVICES_APPLICATION]
     chain = ["\\efi\\eacsteam\\shimx64.efi", "\\efi\\eacsteam\\grubx64.efi"]
     ipl = [d.rstrip(b"\0").decode(errors="replace") for p, t, d in events if t == EV_IPL and p in (8, 9)]
-    kernel_read = any("/store/kernels/" in s and "vmlinuz" in s and not s.startswith(("grub_cmd", "kernel_cmdline")) for s in ipl)
+    kernel_read = any(_ours(s) and "vmlinuz" in s and not s.startswith(("grub_cmd", "kernel_cmdline")) for s in ipl)
     cmdline = any(s.startswith("kernel_cmdline:") for s in ipl)
     shown = " -> ".join(a or "<kernel>" for a in apps)
     problems = []

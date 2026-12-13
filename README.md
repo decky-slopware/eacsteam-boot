@@ -13,7 +13,7 @@ checks, used by Fortnite for example, then pass. Your normal SteamOS entry keeps
 ```
 firmware ──► SteamOS (stock entry, untouched)
         └──► "SteamOS EAC": Fedora shim (Microsoft-signed) ► Fedora grub (signed by Fedora)
-                 ► menu on /home ► signed kernel (Bazzite or CachyOS EAC) + SteamOS's own initramfs
+                 ► menu in EFI/eacsteam/ ► signed kernel (Bazzite or CachyOS EAC) + SteamOS's own initramfs
                  ► the same SteamOS root filesystem, the A/B image SteamOS has selected
 ```
 
@@ -21,16 +21,20 @@ firmware ──► SteamOS (stock entry, untouched)
   SteamOS's own initramfs and arguments. Only the kernel is swapped, and a few EAC
   requirements are added (`lockdown=integrity`, kexec off, BPF LSM, IOMMU passthrough off).
 * **Follows SteamOS updates.** After an update, a systemd path unit and timer regenerate the
-  menu for the newly selected image. Nothing on the ESP changes during updates.
-* **Read-only stays on.** No `steamos-readonly disable`. eacsteam's code, kernels and menu live
-  in `/home/.eacsteam`. Its few files in `/etc` are on SteamOS's keep list
+  menu for the newly selected image: the only file eacsteam rewrites on its own is that small
+  menu (`EFI/eacsteam/menu.cfg` on the ESP).
+* **Read-only stays on.** No `steamos-readonly disable`. eacsteam's code, keys and downloads live
+  in `/home/.eacsteam`; what grub must read (kernel, add-on, menu) is copied to `EFI/eacsteam/` on
+  the ESP, because SteamOS's casefold `/home` can't be read by grub. Its few files in `/etc` are on SteamOS's keep list
   (`/etc/atomic-update.conf.d/eacsteam.conf`), so updates keep them, and each boot repairs them
   if they go missing anyway.
 * **Never touches Valve's files.** steamcl, efi-A/B, the root filesystems and SteamOS's boot
   entry stay as they are. eacsteam adds one folder on the ESP (`EFI/eacsteam/`) and one firmware
   boot entry, placed *last* in the boot order.
 * **Secure Boot entry for the Valve kernel.** It boots a copy of Valve's kernel signed with
-  *your own* key, so you can run stock SteamOS with Secure Boot on.
+  *your own* key, so you can run stock SteamOS with Secure Boot on. Off by default (it puts a new
+  ~15 MB signed copy on the ESP after every SteamOS update): set `SB_ENTRY=yes` in
+  `/home/.eacsteam/eacsteam.conf` to turn it on.
 
 ### Kernels
 

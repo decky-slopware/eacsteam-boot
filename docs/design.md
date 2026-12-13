@@ -13,55 +13,33 @@ UEFI ─ BootOrder: [SteamOS (steamcl), …, SteamOS EAC]   ← ours is appended
           │
           └─ \EFI\eacsteam\shimx64.efi   Fedora shim 16.1-7, signed by Microsoft UEFI CA 2011/2023
                └─ grubx64.efi            Fedora grub 2.12-81.fc45, verified by shim (Fedora vendor cert)
-                    └─ grub.cfg (ESP)    static stub: search --fs-uuid <home>; configfile …
-                         └─ /home/.eacsteam/boot/grub.cfg     generated menu (eacsteam sync)
-                              ├─ eac: vendor kernel (verified by shim: MOK or db)
-                              │        initrd = SteamOS's initramfs for the selected slot
+                    └─ grub.cfg (ESP)    static stub: search --fs-uuid <ESP>; configfile menu.cfg
+                         └─ EFI/eacsteam/menu.cfg      generated menu (eacsteam sync)
+                              ├─ eac: vendor kernel from EFI/eacsteam/kernels/<id>/ (verified by shim: MOK or db)
+                              │        initrd = SteamOS's initramfs from the selected slot's btrfs rootfs
                               │               + eacsteam add-on cpio (vendor modules for early boot)
-                              ├─ sb:  copy of Valve's kernel signed with the owner's db key
+                              ├─ sb (opt-in, SB_ENTRY=yes): copy of Valve's kernel signed with the owner's db key
                               │        initrd = SteamOS's initramfs, Valve's arguments
                               └─ back to firmware / firmware setup
 ```
 
-* **The ESP is written once.** It holds the shim, MokManager, grub and a stub config. Every
-  change after that (new SteamOS image, new kernel, default entry) happens on /home, so a full
-  ESP or a half-written file can't break boot.
-* **grub reads ext4 and vfat.** Kernels and add-ons live on /home, and SteamOS's initramfs is
-  read straight from the slot's partition (efi-X or rootfs-X, worked out from Valve's grub.cfg).
-* **One-shot choices**: `next_entry` lives in a grubenv on /home, and BootNext points at our firmware entry.
-  `eacsteam-boot-done.service` clears the choice once the system is up.
-
-## The kernel command line on the EAC entry
-
-Starts from Valve's arguments for the selected image. Then:
-- **Removed**: `iommu=pt|off`, `amd_iommu=off|pt`, `intel_iommu=off`, `iommu=soft`, `nokaslr`, and any
-  existing `lockdown=`, `lsm=`, `security=`, `module.sig_enforce=`, kexec or `iommu.passthrough=` settings.
-- **Added, explicitly, so they're measured into PCR 8**: `lockdown=integrity`,
-  `sysctl.kernel.kexec_load_disabled=1`, `lsm=…` (with lockdown first and bpf included),
-  `iommu.passthrough=0`, `rd.modules-load=<add-on modules>`, `eacsteam.boot=eac`.
-
-## EAC-boot setup inside SteamOS
-
-`eacsteam-eac-boot.service` only runs when the cmdline has `eacsteam.boot=eac`. It starts
-after local-fs and before sysinit. Its mounts are per boot and vanish on reboot:
-
-| Mount | Kind | Why |
-|---|---|---|
-| `/usr/lib/modules` | ro overlay: vendor tree on top of SteamOS's | the running kernel's modules |
-| `/usr/lib/systemd/system` | rw overlay, upper in `/home/.eacsteam/overlay` | EAC installs its unit here (error 4 otherwise) |
-| `/usr/local/bin` | same, skipped if already writable | EAC's helper binaries |
-
-Upper directories may only **add** files. Anything that would shadow a SteamOS file (or a
-whiteout) is moved to a quarantine directory before mounting, so a SteamOS update can never be
-masked by a stale copy. After mounting, the service:
-1. restarts `systemd-modules-load`
-2. replays udev coldplug so drivers bind
-3. runs `daemon-reload`
-4. starts (and re-enables, if a SteamOS update dropped the symlink) the units EAC installed
-
-Rejected alternative, systemd-sysext: it overlays all of /usr read-only, which hides SteamOS's
-/usr/local bind. It also can't provide a writable unit directory, and it would collide with any
-sysext SteamOS adopts.
+* **Everything grub reads is in `EFI/eacsteam/` on the ESP.** SteamOS formats /home as ext4 with
+  `casefold`, an incompatible feature no grub supports (checked: upstream 2.12 and Fedora's
+  fedora-44 branch), so grub can't even open /home. Found on the device; the VM test now uses a
+  casefold /home too. Alternatives ruled out: turning casefold off (SteamOS relies on it), Valve's
+  efi/var/rootfs partitions (rebuilt by updates), a new partition (would mean shrinking /home).
+* **What writes the ESP, and when** (maintainer's choice, "menu only"):
+  - with confirmation: shim/grub/stub at install; kernels (`kernels/<id>/`, ~20 MiB each) at install,
+    `kernels add/select`, `repair`; removing them;
+  - automatically: only `menu.cfg` (a few KB, atomic rename) after SteamOS updates, and `grubenv`
+    after the user's own `eacsteam boot …`. The Secure Boot entry for Valve's kernel is off by
+    default because it would add a ~15 MiB signed copy per SteamOS update.
+  - sync never copies a kernel: a stale active kernel stops sync (old menu stays), stale others
+    are left out of the menu. Every write keeps ≥ 32 MiB free on the ESP.
+* **grub reads vfat and btrfs.** SteamOS's initramfs is read straight from the slot's rootfs,
+  worked out from Valve's grub.cfg (`search --part-uuid`), as Valve's grub does.
+* **One-shot choices**: `next_entry` lives in `EFI/eacsteam/grubenv`, and BootNext points at our
+  firmware entry. `eacsteam-boot-done.service` clears the choice once the system is up.
 
 ## Following SteamOS updates
 
@@ -69,8 +47,8 @@ sysext SteamOS adopts.
 1. Reads `steamos-bootconf selected-image` and mounts that slot's efi/rootfs read-only.
 2. Parses Valve's grub.cfg in a fail-closed way: unknown variables, devices or layouts raise
    errors instead of guesses.
-3. Rebuilds the menu on /home atomically and keeps a `.prev` copy.
-4. Signs a new copy of Valve's kernel when its hash changed.
+3. Rebuilds `EFI/eacsteam/menu.cfg` atomically.
+4. With `SB_ENTRY=yes`: signs a new copy of Valve's kernel when its hash changed.
 
 It is triggered by:
 - `eacsteam-sync.path`: Valve writes `/esp/SteamOS/conf` when the image changes
