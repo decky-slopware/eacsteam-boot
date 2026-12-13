@@ -92,7 +92,8 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - cf7822d: bootcfg, sync, mounts, secureboot, mok, check, install, units, CLAUDE.md, these notes.
 - next: cli.py (setup wizard, status/check/kernels/boot/sb/eac-service/repair/uninstall), bin/eacsteam.
   Smoke-tested: --help, status, kernels available (no root/ESP needed for those).
-- TODO: recon.sh + docs/recon.md, tests (unit + QEMU),
+- recon.sh + docs/recon.md written (not yet run on the device; ask Luna to run it).
+- TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
 ## CLI map (lib/eacsteam/cli.py)
