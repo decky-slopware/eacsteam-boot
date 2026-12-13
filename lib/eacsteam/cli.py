@@ -268,6 +268,11 @@ def cmd_sync(args):
     out(args, r)
 
 
+def cmd_eac_boot_early(args):
+    require_root()
+    mounts.eac_boot_early()
+
+
 def cmd_eac_boot_setup(args):
     require_root()
     mounts.eac_boot_setup()
@@ -619,6 +624,7 @@ def build_parser():
     sp = add("sync", cmd_sync, "regenerate the boot menu for the current SteamOS image")
     sp.add_argument("--unit", action="store_true", help=argparse.SUPPRESS)
     sp.add_argument("--settle", type=int, default=0, help=argparse.SUPPRESS)
+    add("eac-boot-early", cmd_eac_boot_early, "(internal: run by systemd early on the EAC entry)")
     add("eac-boot-setup", cmd_eac_boot_setup, "(internal: run by systemd on the EAC entry)")
     add("boot-done", cmd_boot_done, "(internal: run by systemd after each boot)")
     sp = add("boot", cmd_boot, "choose what the next boot starts")

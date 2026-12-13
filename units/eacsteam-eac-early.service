@@ -1,0 +1,25 @@
+# eacsteam: on the EAC entry only, make the vendor kernel's modules visible as
+# early as possible: right after /home is mounted, before swap (SteamOS's zram)
+# and before systemd-sysext merges /usr. Does nothing on any other boot.
+#
+# It must not wait for local-fs.target: on SteamOS that waits for the zram swap,
+# whose /dev/zram0 only becomes ready once the modules are visible (a 90 s
+# deadlock on the Ally X). eacsteam-eac-boot.service mounts them again after
+# systemd-sysext, whose merged /usr hides this early mount.
+[Unit]
+Description=eacsteam: EAC boot, early (vendor kernel modules)
+DefaultDependencies=no
+ConditionKernelCommandLine=eacsteam.boot=eac
+RequiresMountsFor=@STATE@
+After=systemd-udevd.service systemd-udev-trigger.service
+Before=systemd-sysext.service swap.target sysinit.target eacsteam-eac-boot.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+ExecStart=@BIN@ eac-boot-early
+
+[Install]
+WantedBy=sysinit.target

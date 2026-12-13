@@ -121,6 +121,16 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   `initcall_blacklist=simpledrm_platform_driver_init` (symbol verified in Bazzite System.map).
   (2) kdumpst-init fails (kexec disabled) → `systemd.mask=kdumpst-init.service`.
   (3) eac-boot service took 46 s: `udevadm settle` before sysinit.target always timed out → removed.
+- Second EAC boot: card0 = amdgpu (simpledrm fix works), loader 0.9 s, but userspace 96 s:
+  eac-boot was After=local-fs.target; on SteamOS local-fs waits for the zram swap, and
+  /dev/zram0 only became ready after eac-boot's udev replay (zram-generator's modprobe fails
+  before the modules are visible) → 90 s device timeout. InputPlumber (user's sysext) merged
+  only at 92 s; gamepad dead in Game Mode, touch OK; user steamos-manager still timed out.
+  Fix: new eacsteam-eac-early.service (After home.mount + udev, Before swap.target and
+  systemd-sysext) mounts the modules overlay + replays udev; eacsteam-eac-boot.service
+  (after sysext) remounts modules over the merged /usr, writable dirs, EAC units.
+  A sysext directory extension for the modules was tried but couldn't be verified in the
+  container (no sysext merges possible there) → not shipped.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

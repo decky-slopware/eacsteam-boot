@@ -1,25 +1,31 @@
 """EAC boot only: make the vendor kernel's modules visible and the directories
-EAC's installer writes to writable. Runs from eacsteam-eac-boot.service, which
-has ConditionKernelCommandLine=eacsteam.boot=eac: on SteamOS's own boots and
-the Secure Boot SteamOS entry nothing here runs.
+EAC's installer writes to writable. Runs from two units, both with
+ConditionKernelCommandLine=eacsteam.boot=eac: on SteamOS's own boots and the
+Secure Boot SteamOS entry nothing here runs.
+
+  eacsteam-eac-early.service  right after /home is mounted, before swap and
+                              systemd-sysext: vendor modules (eac_boot_early)
+  eacsteam-eac-boot.service   after systemd-sysext: writable dirs, EAC's units
+                              (eac_boot_setup)
 
 SteamOS's rootfs is read-only and replaced by updates, so nothing is written
-there. Instead (all mounts are in the boot's own namespace and vanish at reboot):
+there. Instead (everything vanishes at reboot):
 
-  /usr/lib/modules         read-only overlay: the vendor tree from STATE on top
-                           of SteamOS's own (which keeps its neptune modules)
-  /usr/lib/systemd/system  overlay with its upper dir in STATE (EAC installs its
-  /usr/local/bin           service here; error 4 if it can't). Skipped if the
-                           directory is already writable (SteamOS binds
-                           /usr/local from /home on some versions).
+  /usr/lib/modules         read-only overlay: the vendor tree from STATE on top of
+                           SteamOS's own. Mounted early (so udev and SteamOS's zram
+                           swap have the modules), and again after systemd-sysext,
+                           whose merged /usr hides mounts made before it.
+  /usr/lib/systemd/system  overlays with their upper dirs in STATE (EAC installs
+  /usr/local/bin           its service here; error 4 if it can't), mounted after
+                           the merge so they stay on top.
+
+Not done (unverified): offering the modules to systemd-sysext as an extension in
+/run/extensions would survive a manual `systemd-sysext refresh`, but a mistake there
+could stop SteamOS's other extensions (e.g. InputPlumber) from merging.
 
 Upper directories may only ADD files: before each mount, anything in an upper
 dir that would hide a file SteamOS ships (after an update, say) is moved to a
 quarantine directory, never deleted.
-
-Why not systemd-sysext: a sysext overlays all of /usr read-only, which hides
-submounts such as SteamOS's /usr/local bind, can't provide the writable unit
-directory EAC needs, and would compete with any sysext SteamOS starts to use.
 """
 
 import os
@@ -113,12 +119,30 @@ def mount_writable(target):
     return True
 
 
+def _replay_devices():
+    # Coldplug ran before the modules were visible: replay device events so drivers
+    # bind now. No `udevadm settle`: this runs before sysinit.target, and udev events
+    # can wait on units ordered after it (settle only ever hit its timeout).
+    run(["udevadm", "trigger", "--type=subsystems", "--action=add"], check=False)
+    run(["udevadm", "trigger", "--type=devices", "--action=add"], check=False)
+
+
+def eac_boot_early():
+    if booted_entry() != "eac":
+        log("not the EAC entry; nothing to do")
+        return
+    if mount_modules(os.uname().release):
+        _replay_devices()
+
+
 def eac_boot_setup():
     if booted_entry() != "eac":
         log("not the EAC entry; nothing to do")
         return
     cfg = load_config()
     kver = os.uname().release
+    # systemd-sysext's merged /usr hides the early mount: mount the vendor modules
+    # again on top (a no-op when there was no merge).
     have_modules = mount_modules(kver)
     for d in cfg["WRITABLE_DIRS"].split():
         try:
@@ -126,14 +150,9 @@ def eac_boot_setup():
         except Error as e:
             warn(str(e))
     if have_modules:
-        # Coldplug ran before the modules were visible: load what SteamOS lists
-        # in modules-load.d and replay device events so drivers bind now.
-        run(["systemctl", "restart", "systemd-modules-load.service"], check=False)
-        run(["udevadm", "trigger", "--type=subsystems", "--action=add"], check=False)
-        run(["udevadm", "trigger", "--type=devices", "--action=add"], check=False)
-        # No `udevadm settle`: this runs before sysinit.target, and udev events can wait
-        # on units ordered after it, so settle only ever hit its timeout (46 s on the
-        # Ally X). Drivers bind asynchronously without it.
+        # Load what SteamOS lists in modules-load.d now that the modules exist.
+        run(["systemctl", "restart", "--no-block", "systemd-modules-load.service"], check=False)
+        _replay_devices()
     # Units EAC installed into the writable unit directory weren't visible when
     # systemd started: load them, and start the ones that are enabled.
     run(["systemctl", "daemon-reload"], check=False)

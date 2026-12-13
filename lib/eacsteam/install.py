@@ -31,6 +31,7 @@ from .common import (BOOT_LABEL, ESP_BOOT_REL, ESP_DIRNAME, REPO_DIR, STATE, Err
 ETC_UNITS = "/etc/systemd/system"
 KEEP_LIST = "/etc/atomic-update.conf.d/eacsteam.conf"
 UNITS = {  # unit: target it's enabled under (None: started by another unit)
+    "eacsteam-eac-early.service": "sysinit.target",
     "eacsteam-eac-boot.service": "sysinit.target",
     "eacsteam-boot-done.service": "multi-user.target",
     "eacsteam-sync.service": None,
