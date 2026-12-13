@@ -166,6 +166,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   Both asus-nb-wmi ppt_* and asus-armoury ppt_pl1_spl/pl2_sppt/pl3_fppt exist on Bazzite
   (pl1 13 W, range 7-30), and the plugin supports both (prefers armoury). Cause not found;
   maintainer: "works, leave it". Possible lead: two platform-profile handlers on Bazzite.
+- TDP on the EAC entry: Bazzite has both asus-nb-wmi ppt_* (legacy) and asus-armoury
+  firmware-attributes (ppt_pl1_spl 7-30, ppt_pl2_sppt 15-43, ppt_pl3_fppt 15-53, read on
+  battery). SimpleDeckyTDP 1.0.8 prefers asus-armoury and caps the slider at ppt_pl1_spl's
+  max (30 W; armoury's limits are likely AC/DC dependent — unverified). Works; >30 W not
+  needed on battery. Left as is.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
