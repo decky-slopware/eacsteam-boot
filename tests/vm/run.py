@@ -65,6 +65,9 @@ SCENARIOS = {
     "sb-off": {"vars": "empty", "entry": "eac", "default": BAZZITE, "expect": "boot", "sb_off": True},
 }
 
+REFUSED = re.compile(r"(?i)verification failed|security violation|bad shim signature|"
+                     r"you need to load the kernel first|invalid signature|access denied")
+
 INIT = r"""#!/bin/busybox sh
 /bin/busybox --install -s /bin
 mkdir -p /proc /sys /dev /run
@@ -225,7 +228,9 @@ def build_disk(name, sc, valve):
         args += ["-n", f"{i}:{start}:{start + n - 1}", "-t", f"{i}:{typ}", "-c", f"{i}:{label}"]
         offsets.append((img, start))
         start += n
-    sh("sgdisk", "-q", *args, disk)
+    sh("sgdisk", *args, disk, stdout=subprocess.DEVNULL)  # note: -q makes some sgdisk builds write nothing
+    table = sh("sgdisk", "-p", disk, capture_output=True, text=True).stdout
+    assert all(lbl in table for lbl, _, _ in parts), table
     for img, off in offsets:
         sh("dd", f"if={img}", f"of={disk}", "bs=512", f"seek={off}", "conv=notrunc", "status=none")
         os.unlink(img)
@@ -248,7 +253,7 @@ def build_disk(name, sc, valve):
 
 def boot(name, sc, d, timeout):
     serial = os.path.join(d, "serial.log")
-    cmd = ["qemu-system-x86_64", "-machine", "q35,smm=on", "-accel", "kvm:tcg", "-cpu", "max", "-m", "2048",
+    cmd = ["qemu-system-x86_64", "-machine", "q35,smm=on", "-accel", "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg", "-cpu", "max", "-m", "2048",
            "-smp", "2", "-global", "driver=cfi.pflash01,property=secure,value=on",
            "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF_CODE}",
            "-drive", f"if=pflash,format=raw,unit=1,file={d}/vars.fd",
@@ -274,9 +279,9 @@ def boot(name, sc, d, timeout):
         while p.poll() is None and time.time() - t0 < timeout:
             time.sleep(2)
             log = open(serial, errors="replace").read() if os.path.exists(serial) else ""
-            if sc["expect"] == "refuse" and re.search(r"(?i)verification failed|security violation|"
-                                                      r"bad shim signature|you need to load the kernel first|"
-                                                      r"invalid signature", log):
+            if re.search(r"No bootable option|Press any key to enter the Boot Manager", log):
+                break
+            if sc["expect"] == "refuse" and re.search(REFUSED, log):
                 break
         timed_out = p.poll() is None
         if timed_out:
@@ -301,6 +306,7 @@ def evaluate(name, sc, log, secs, timed_out):
 
     if sc["expect"] == "refuse":
         need("EACTEST-BEGIN" not in log, "kernel booted although its signer isn't trusted")
+        need(re.search(REFUSED, log), "no sign that shim/grub refused the kernel (did grub even run?)")
     else:
         need("EACTEST-END" in log, "the fake SteamOS initramfs never finished" + (" (timeout)" if timed_out else ""))
         if res:

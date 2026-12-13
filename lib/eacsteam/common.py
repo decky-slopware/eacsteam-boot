@@ -273,6 +273,11 @@ def confirm(question, assume_yes=False, strong=False):
     """Ask before something outward-facing. strong=True requires typing 'yes'."""
     if assume_yes and not strong:
         return True
+    if os.environ.get("EACSTEAM_CONFIRMED") == "1":
+        # Set only by the Decky plugin, after it showed this exact plan (the dry-run
+        # output) in a confirmation dialog and the user accepted it.
+        print(f"\n{question}\n(confirmed in the Decky plugin)", file=sys.stderr)
+        return True
     if not sys.stdin.isatty():
         raise Error(f"needs confirmation but no terminal is attached: {question}")
     print(f"\n{question}", file=sys.stderr)

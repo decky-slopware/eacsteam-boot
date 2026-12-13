@@ -321,7 +321,8 @@ def cmd_sb(args):
             cert = os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der")
             if not os.path.exists(cert):
                 raise Error(f"{kid} doesn't use a MOK")
-            mok.request_enroll(cert, acts)
+            if mok.request_enroll(cert, acts):
+                boot_next_ours(acts)
         elif args.action == "mok-cancel":
             mok.cancel_request(acts)
     if not args.apply:
@@ -417,6 +418,7 @@ def cmd_setup(args):
                 return
             else:
                 mok.request_enroll(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), acts)
+                boot_next_ours(acts)
                 print(MOK_HOWTO)
                 return
 
@@ -442,6 +444,14 @@ def cmd_setup(args):
         print(check.format_results(res))
         st["setup_step"] = "done"
         save_state(st)
+
+
+def boot_next_ours(acts):
+    """MokManager only runs when booting through shim: make the next boot use eacsteam's entry."""
+    ours = install.our_entries()
+    if ours:
+        acts.cmd(["efibootmgr", "--bootnext", f"{ours[0]['num']:04X}"],
+                 f"boot eacsteam's entry once, so MokManager can show (Boot{ours[0]['num']:04X})")
 
 
 MOK_HOWTO = """

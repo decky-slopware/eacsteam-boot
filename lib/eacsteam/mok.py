@@ -61,23 +61,29 @@ def request_enroll(cert_path, actions):
     if is_enrolled(cert):
         log(f"{name} is already enrolled as a MOK")
         return False
-    if have("mokutil"):
+    preset = os.environ.get("EACSTEAM_MOK_PASSWORD")  # from the Decky plugin's password dialog
+    if have("mokutil") and preset is None:
         actions.cmd(["mokutil", "--import", cert_path],
                     f"queue {name} for MOK enrollment with mokutil (it asks for a one-time password)")
         return True
     if not actions.apply:
         actions.do(f"queue {name} for MOK enrollment (MokNew + MokAuth EFI variables)", lambda: None)
         return True
-    print("Choose a one-time password. You'll type it once in the blue MokManager screen\n"
-          "on the next boot (use something short you can type with the Ally's keyboard or a USB keyboard).")
-    while True:
+    pw = preset
+    if pw is not None and not 1 <= len(pw) <= 256:
+        raise Error("the MOK password must be 1 to 256 characters")
+    if pw is None:
+        print("Choose a one-time password. You'll type it once in the blue MokManager screen\n"
+              "on the next boot (use something short you can type with the Ally's keyboard or a USB keyboard).")
+    while pw is None:
         pw = getpass.getpass("One-time password: ")
         if not 1 <= len(pw) <= 256:
             print("1 to 256 characters, please.")
+            pw = None
             continue
-        if getpass.getpass("Again: ") == pw:
-            break
-        print("They didn't match; try again.")
+        if getpass.getpass("Again: ") != pw:
+            print("They didn't match; try again.")
+            pw = None
     mok_new = efi.make_signature_list(cert, efi.SHIM_GUID)
     auth = hashlib.sha256(mok_new + pw.encode("utf-16-le")).digest()
     _write_var("MokNew", mok_new)
