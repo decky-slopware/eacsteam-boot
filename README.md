@@ -4,9 +4,9 @@ A second boot entry for **stock SteamOS 3.x** (made for the ROG Ally X) that sta
 *same* SteamOS install on a signed kernel with Secure Boot. Easy Anti-Cheat's Linux v2
 checks, used by Fortnite for example, then pass. Your normal SteamOS entry keeps working.
 
-> Status: early. The tool's core is written and unit-tested, and the boot chain is
-> VM-tested (see `tests/`). It has **not yet been tested on a real Ally X**. Read the
-> safety notes below before you start.
+> Status: early. Unit-tested, and the whole Secure Boot chain is VM-tested (QEMU + OVMF + swtpm,
+> with the real Fedora shim/grub and the real Bazzite and CachyOS kernels). It has **not yet been
+> tested on a real Ally X**. Read the safety notes below before you start.
 
 ## What it does
 
@@ -87,6 +87,40 @@ sudo eacsteam repair --apply           # put back anything missing
 Every command that changes something is a dry run unless you pass `--apply`. Add `--json`
 for machine-readable output; the Decky plugin uses this.
 
+## Decky plugin
+
+Build the zip with `scripts/package-decky.sh` (or take it from a release). Then install it
+with Decky's developer "install from zip" option. The plugin lets you:
+
+* restart into the **EAC entry**, the **Valve kernel with Secure Boot**, or **stock SteamOS**, once
+* run and continue the guided setup; every change is shown as a dry run first, and you confirm it
+* switch or add EAC kernels, and see anti-cheat readiness and the EAC service status
+* install the **Epic Games Launcher**, then **add it and Fortnite to Steam**
+* check for updates, update, and undo the last update
+
+## Epic Games Launcher and Fortnite
+
+```bash
+sudo eacsteam epic install --apply
+```
+
+This downloads Epic's official AppImage to `~/Applications`, adds a small wrapper, and registers
+`com.epicgames.launcher://` links. Start the launcher the first time while booted into
+**SteamOS EAC**, in Desktop Mode, and start Fortnite once from there. The launcher then installs
+Easy Anti-Cheat and asks for the `deck` password; if you've never set one, run `passwd` first.
+After that, Fortnite starts from Game Mode through the Steam shortcut the plugin adds.
+
+## Updating eacsteam
+
+```bash
+sudo eacsteam self-update --apply             # latest release
+sudo eacsteam self-update --channel master --apply
+sudo eacsteam self-update --rollback --apply
+```
+
+Updates replace only eacsteam's code. Keys, enrolled certificates, kernels and settings stay as
+they are, so you never have to enroll anything again.
+
 ## Safety
 
 * **Secure Boot off ⇒ everything boots as before.** Installing eacsteam changes nothing about
@@ -131,6 +165,7 @@ BIOS. To remove Universal Blue's MOK, use `mokutil --delete` or MokManager.
 
 ## Docs
 
+* `docs/design.md`: how it works, kernel comparison, key model, unknowns
 * `docs/recon.md`: what eacsteam assumes about SteamOS, and how to check it
 * `docs/dev-notes.md`: technical notes, pins, decisions, open questions
 * `tests/`: unit tests and the QEMU/OVMF/swtpm boot test

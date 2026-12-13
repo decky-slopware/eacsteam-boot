@@ -25,5 +25,13 @@ tool (`bin/eacsteam`, `lib/eacsteam/`) + systemd units + (later) a Decky plugin.
 - Priority: core features per plan first, then Decky plugin, Epic launcher/Fortnite
   setup + Steam shortcuts, EAC service management, self-update.
 
+## Layout
+lib/eacsteam/: common, efi, steamos (slots + Valve grub.cfg), artifacts (pinned downloads), initrd
+(add-on cpio), bootcfg (grub stub/menu, cmdlines), sync, mounts (EAC-boot overlays), secureboot,
+mok, check, install (etc/ESP/boot entry, manifest), epic, selfupdate, cli. decky/: plugin.
+units/: systemd templates. tests/: unit, mount (root), vm/run.py (QEMU SB boot test).
+
 ## Testing
+`python3 -m unittest discover -s tests` · `python3 tests/vm/run.py --seed <dir with cached pkgs>`
+(needs virt-fw-vars: `pip install virt-firmware`). Decky: `cd decky && pnpm i && npx tsc --noEmit && pnpm build`.
 Maintainer offered SSH to a machine with KVM for VM tests — ask them when TCG is too slow.
