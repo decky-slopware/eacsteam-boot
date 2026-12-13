@@ -38,6 +38,13 @@ DEFAULT_CONFIG = {
     "TIMEOUT": "3",
     # Offer "SteamOS (Valve kernel, Secure Boot)": a copy of Valve's kernel
     # signed with your own db key. Needs `eacsteam sb create-keys` + enrollment.
+    # Which Secure Boot keys the wizard uses. factory: keep the vendor's keys (their
+    # Microsoft UEFI CA trusts Fedora's shim); only the kernel vendor's MOK is added,
+    # and the stock entry needs Secure Boot off. owner: enroll your own keys too (db,
+    # KEK, PK), so Valve's kernel can be signed and boot with Secure Boot on.
+    # auto: factory when it works (MOK-trusted kernel, Microsoft UEFI CA in db, own
+    # key not enrolled), else owner. Switching factory -> owner later is supported.
+    "SB_KEYS": "auto",
     "SB_ENTRY": "no",                # yes: also a Secure Boot entry for Valve's kernel (writes a
                                      # ~15 MB signed copy to the ESP after each SteamOS update)
     # LSMs for the EAC kernel. Must contain bpf. Arch/SteamOS default + bpf.

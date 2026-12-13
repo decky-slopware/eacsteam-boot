@@ -409,3 +409,23 @@ class EspKernels(unittest.TestCase):
             with self.assertRaises(common.Error):
                 common.esp_room_for(9 << 20, "/x")
             common.esp_room_for(9 << 20, "/x", replacing=2 << 20)
+
+
+class KeyMode(unittest.TestCase):
+    """SB_KEYS: factory keys when they trust shim and the kernel is MOK-signed."""
+    def sb(self, db, owner=False, setup=False):
+        return {"db": db, "owner_db_enrolled": owner, "setup_mode": setup}
+
+    def test_modes(self):
+        from eacsteam import secureboot as s
+        ms = ["ASUSTeK Notebook SW Key Certificate", "Microsoft Corporation UEFI CA 2011"]
+        self.assertEqual(s.key_mode({"SB_KEYS": "auto"}, "mok", self.sb(ms)), "factory")
+        self.assertEqual(s.key_mode({"SB_KEYS": "auto"}, "db", self.sb(ms)), "owner")
+        self.assertEqual(s.key_mode({"SB_KEYS": "auto"}, "mok", self.sb(ms, owner=True)), "owner")
+        self.assertEqual(s.key_mode({"SB_KEYS": "auto"}, "mok", self.sb([], setup=True)), "owner")
+        self.assertEqual(s.key_mode({"SB_KEYS": "auto"}, "mok", self.sb(["ASUSTeK x"])), "owner")
+        self.assertEqual(s.key_mode({"SB_KEYS": "owner"}, "mok", self.sb(ms)), "owner")
+        with self.assertRaises(s.Error):
+            s.key_mode({"SB_KEYS": "factory"}, "db", self.sb(ms))
+        with self.assertRaises(s.Error):
+            s.key_mode({"SB_KEYS": "factory"}, "mok", self.sb(["ASUSTeK x"]))

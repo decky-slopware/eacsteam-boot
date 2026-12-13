@@ -155,6 +155,13 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   user steamos-manager OK. `check` on the EAC entry, SB still off: 10/12 — only fails are
   SecureBoot=0 and the PCR 7 db-authority warn (expected while SB is off). Bazzite modules
   signed 'Universal Blue', lockdown/kexec/BPF LSM/IOMMU pass. Next: `setup` (keys/MOK/SB).
+- Ally X factory keys (sb status): db = ASUSTeK Notebook SW Key, Microsoft Corporation UEFI CA
+  2011, Windows Production PCA 2011, Windows UEFI CA 2023, Microsoft UEFI CA 2023, Microsoft
+  Option ROM UEFI CA 2023; KEK = ASUSTeK + MS KEK CA 2011 + MS KEK 2K CA 2023; PK = ASUSTeK;
+  PKDefault/KEKDefault/dbDefault/dbxDefault present. mokutil isn't installed on SteamOS.
+  → maintainer chose "factory now, own keys later": new SB_KEYS (auto|factory|owner),
+  secureboot.key_mode(); setup skips steps 3/5 in factory mode. Test KeyMode.
+- package-decky.sh works without pnpm (uses committed dist/index.js) so it runs on the device.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

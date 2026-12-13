@@ -69,9 +69,16 @@ exactly what to do. Run `setup --apply` again after each step and it resumes whe
 1. **TPM on**: BIOS → Advanced → Trusted Computing → Security Device Support: Enabled (on by default on the Ally X).
 2. **MOK (Bazzite kernel only)**: after a reboot, a blue *Shim UEFI key management* screen appears
    once. Choose Enroll MOK → Continue → Yes, type the password you chose, then Reboot.
-3. **Setup Mode**: power off, then hold **Volume Down + Power** to open the BIOS. Go to Advanced mode →
-   Security → Secure Boot → Key Management → *Clear Secure Boot keys*, keeping Secure Boot itself
-   off, then save. SteamOS boots as normal; run the wizard again and it enrolls Microsoft's keys plus yours.
+3. **Keys** (`SB_KEYS` in `/home/.eacsteam/eacsteam.conf`, default `auto`):
+   * **factory** (chosen automatically when it works): the firmware's own keys already trust
+     Microsoft's UEFI CA, which signs Fedora's shim, so nothing is enrolled. The catch: with Secure
+     Boot on, stock SteamOS won't start, so you turn Secure Boot off in the BIOS to go back to stock.
+     The ROG Ally X's factory db has Microsoft's UEFI CA 2011 and 2023.
+   * **owner**: power off, then hold **Volume Down + Power** to open the BIOS. Go to Advanced mode →
+     Security → Secure Boot → Key Management → *Clear Secure Boot keys*, keeping Secure Boot itself
+     off, then save. SteamOS boots as normal; run the wizard again and it enrolls Microsoft's keys plus
+     yours. Valve's kernel then gets signed, so you switch normal/EAC from eacsteam's menu with Secure
+     Boot always on. You can move from factory to owner later: set `SB_KEYS=owner`, run the wizard.
 4. **Secure Boot on**: in the same BIOS menu, set Secure Boot to Enabled, then boot "SteamOS EAC".
 
 ## Everyday use
@@ -93,8 +100,9 @@ for machine-readable output; the Decky plugin uses this.
 
 ## Decky plugin
 
-Build the zip with `scripts/package-decky.sh` (or take it from a release). Then install it
-with Decky's developer "install from zip" option. The plugin lets you:
+Build the zip with `scripts/package-decky.sh` (or take it from a release). It works on the
+device too: without pnpm it packages the committed `decky/dist/index.js`. Then in Decky:
+Settings → General → Developer mode on, then Developer → *Install Plugin from ZIP File*. The plugin lets you:
 
 * restart into the **EAC entry**, the **Valve kernel with Secure Boot**, or **stock SteamOS**, once
 * run and continue the guided setup; every change is shown as a dry run first, and you confirm it

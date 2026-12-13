@@ -69,6 +69,36 @@ def status():
     return out
 
 
+# Signers of Fedora's shim (signed by Microsoft's third-party UEFI CA).
+SHIM_SIGNER_CAS = ("Microsoft Corporation UEFI CA 2011", "Microsoft UEFI CA 2023")
+
+
+def factory_trusts_shim(sb=None):
+    sb = sb if sb is not None else status()
+    return any(ca in sb["db"] for ca in SHIM_SIGNER_CAS)
+
+
+def key_mode(cfg, kernel_trust, sb=None):
+    """'factory' or 'owner' (see SB_KEYS in common.DEFAULT_CONFIG)."""
+    want = cfg.get("SB_KEYS", "auto")
+    sb = sb if sb is not None else status()
+    if want == "owner":
+        return "owner"
+    if kernel_trust != "mok":
+        if want == "factory":
+            raise Error("SB_KEYS=factory only works for a MOK-signed kernel (Bazzite); this kernel's "
+                        "CA has to go into db, which needs your own keys (SB_KEYS=owner)")
+        return "owner"
+    if sb["owner_db_enrolled"]:
+        return "owner"
+    if want == "factory" or (not sb["setup_mode"] and factory_trusts_shim(sb)):
+        if not factory_trusts_shim(sb):
+            raise Error("SB_KEYS=factory, but the firmware's db has no Microsoft UEFI CA, so it won't "
+                        "start Fedora's shim with Secure Boot on (use SB_KEYS=owner)")
+        return "factory"
+    return "owner"
+
+
 def owner_db_cert():
     from .sync import owner_db_cert as f
     return f()

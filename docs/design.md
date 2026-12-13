@@ -81,7 +81,15 @@ a Secure Boot entry signed with the owner's key, so SB doesn't have to be toggle
 
 ## Secure Boot key model
 
-Order of operations:
+Two modes (`SB_KEYS`, default `auto`):
+- **factory**: keep the vendor's keys. Works when db has Microsoft's UEFI CA (2011 or 2023; it
+  signs Fedora's shim) and the kernel is MOK-trusted (Bazzite). Only the MOK is added. Stock
+  SteamOS then needs Secure Boot off; no Valve-kernel SB entry (no owner key to sign it).
+  `auto` picks it when possible (and the owner key isn't enrolled yet).
+- **owner**: the enrolment below. Needed for the CachyOS kernel (its CA goes into db) and for
+  the Valve-kernel Secure Boot entry. factory → owner later is just `SB_KEYS=owner` + setup.
+
+Owner-key order of operations:
 1. **Back up the variables**, and check that factory defaults exist (PKDefault/dbDefault).
 2. **db** gets Microsoft's UEFI and Windows CAs, the owner's key and, optionally, the CachyOS EAC CA. Verify.
 3. **KEK** gets Microsoft's KEK CA and the owner's KEK. Verify.

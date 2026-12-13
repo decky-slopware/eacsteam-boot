@@ -448,9 +448,9 @@ signed kernel with Secure Boot, so games using Easy Anti-Cheat's Linux v2 checks
 What happens (each step asks first; nothing is changed in a dry run):
   1. download Fedora's signed boot loader and the kernel, verified by checksum
   2. install them to /home and a small folder on the EFI partition, plus a boot entry
-  3. create your own Secure Boot keys (kept in /home/.eacsteam/sbctl)
+  3. only with your own keys: create them (kept in /home/.eacsteam/sbctl)
   4. ask the firmware to trust the kernel vendor's key (one screen after a reboot)
-  5. enroll the keys (you clear the factory keys in the BIOS first; we guide you)
+  5. only with your own keys: enroll them (factory keys are cleared in the BIOS first)
   6. turn Secure Boot on, reboot into "SteamOS EAC", and check everything
   7. install the Epic Games Launcher and Easy Anti-Cheat (no password prompts, works in Game Mode)
 """
@@ -477,13 +477,19 @@ def cmd_setup(args):
         st["setup_step"] = "installed"
         save_state(st)
 
-        step("3. Your own Secure Boot keys")
-        secureboot.create_keys(acts)
-        sync.sync()  # adds the Secure Boot entry for the Valve kernel now that keys exist
-
         kid = sync.active_kernel_id(cfg, st)
         meta = artifacts.kernel_meta(kid)
         sb = secureboot.status()
+        mode = secureboot.key_mode(cfg, meta["trust"], sb)
+
+        if mode == "owner":
+            step("3. Your own Secure Boot keys")
+            secureboot.create_keys(acts)
+            sync.sync()  # adds the Secure Boot entry for the Valve kernel now that keys exist
+        else:
+            step("3. Secure Boot keys: keeping the factory keys")
+            log("the firmware's db has Microsoft's UEFI CA, which signs Fedora's shim: no keys to create "
+                "or enroll (set SB_KEYS=owner in /home/.eacsteam/eacsteam.conf to use your own later)")
 
         if meta["trust"] == "mok":
             step("4. Trust the kernel vendor's key (MOK)")
@@ -500,7 +506,9 @@ def cmd_setup(args):
                 return
 
         step("5. Enroll Secure Boot keys")
-        if sb["owner_db_enrolled"] and not sb["setup_mode"]:
+        if mode == "factory":
+            log("skipped: factory keys")
+        elif sb["owner_db_enrolled"] and not sb["setup_mode"]:
             log("your key is already in db")
         elif not sb["setup_mode"]:
             print(SETUP_MODE_HOWTO)
@@ -510,7 +518,7 @@ def cmd_setup(args):
 
         step("6. Secure Boot on")
         if not efi.secure_boot_state()["secure_boot"]:
-            print(SB_ON_HOWTO)
+            print(SB_ON_HOWTO_FACTORY if mode == "factory" else SB_ON_HOWTO)
             return
         if mounts.booted_entry() != "eac":
             print("Everything is in place. Reboot into SteamOS EAC now with:\n"
@@ -529,15 +537,22 @@ def cmd_setup(args):
 
 def setup_preview(cfg):
     """What steps 3-7 will ask for, given this machine's current state (read-only)."""
-    sb = efi.secure_boot_state()
+    sb = secureboot.status()
     kid = default_kernel()
     trust = artifacts.pins()["kernels"][kid]["trust"]
-    lines = ["", "After the install, `setup --apply` continues with (each step asks first):",
-             "  3. create your own Secure Boot keys in /home/.eacsteam/sbctl (nothing enrolled yet)"]
+    mode = secureboot.key_mode(cfg, trust, sb)
+    lines = ["", "After the install, `setup --apply` continues with (each step asks first):"]
+    if mode == "factory":
+        lines.append("  3. Secure Boot keys: the factory keys stay (their Microsoft UEFI CA trusts Fedora's shim);\n"
+                     "     nothing is created or enrolled (SB_KEYS=owner switches to your own keys, also later)")
+    else:
+        lines.append("  3. create your own Secure Boot keys in /home/.eacsteam/sbctl (nothing enrolled yet)")
     if trust == "mok":
         lines.append(f"  4. queue the kernel vendor's key ({kid.split('-')[0]}) for MokManager: you pick a one-time\n"
                      "     password, reboot, and confirm it on a blue screen once")
-    if sb["setup_mode"]:
+    if mode == "factory":
+        lines.append("  5. skipped (factory keys)")
+    elif sb["setup_mode"]:
         lines.append("  5. firmware is in Setup Mode: enroll your key + Microsoft's into db, then KEK, then PK last")
     else:
         lines.append("  5. firmware has its factory keys (not in Setup Mode): you'll be guided to clear them in\n"
@@ -583,6 +598,18 @@ Next: turn Secure Boot on.
 With Secure Boot on, the stock "SteamOS" entry won't start (Valve's loader isn't signed);
 use the "Secure Boot" item in eacsteam's menu for the Valve kernel, or turn Secure Boot
 off again to go back to stock.
+"""
+
+SB_ON_HOWTO_FACTORY = """
+Next: turn Secure Boot on (the factory keys stay as they are).
+  1. Power off, hold Volume Down + Power for the BIOS.
+  2. Security > Secure Boot > Secure Boot: Enabled. Save and exit.
+  3. Boot "SteamOS EAC": run `sudo eacsteam boot eac --reboot` before step 1 so the next
+     start goes there directly, or pick it in the firmware's boot menu.
+With Secure Boot on, the stock "SteamOS" entry won't start (Valve's loader isn't signed by
+anything in the factory keys). To go back to stock SteamOS, turn Secure Boot off again in the
+same menu. If switching gets tedious: SB_KEYS=owner in /home/.eacsteam/eacsteam.conf and
+`sudo eacsteam setup --apply` moves you to your own keys, which can sign Valve's kernel.
 """
 
 
