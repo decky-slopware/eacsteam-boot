@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 
@@ -58,6 +59,9 @@ def gather_status():
         "setup_step": st.get("setup_step"),
         "last_check": st.get("last_check"),
         "steam_deck": steam_deck(),
+        "boot_files_version": st.get("boot_files_version"),
+        "boot_update_needed": bool(esp and os.path.isdir(install.esp_dir(esp)) and entries
+                                   and st.get("boot_files_version") != __version__),
     }
 
 
@@ -102,6 +106,10 @@ def journey(s=None):
         return nxt("install", "setup", "Set up eacsteam" if not installed else "Finish setting up",
                    "Installs the signed boot entry, the Epic Games Launcher and Easy Anti-Cheat"
                    + (", and asks for a one-time password for the kernel's key" if mok_needed else "") + ".")
+    if s.get("boot_update_needed"):
+        return nxt("install", "repair", "Update the boot files",
+                   f"eacsteam is now {s['version']}. Refresh its boot files and menu to match "
+                   "(a dry run shows exactly what changes).")
     if mode == "owner" and not sbs.get("owner_db_enrolled"):
         if not s["setup_mode"]:
             return nxt("key", "own-keys-clear", "Clear the factory keys",
@@ -334,6 +342,8 @@ def do_install(acts, assume_yes):
         install.remove_old_home_boot(acts)
     step("Adding the firmware boot entry")
     install.install_boot_entry(acts, esp, assume_yes)
+    if acts.apply:
+        mark_boot_files_current()
 
 
 def cmd_repair(args):
@@ -355,8 +365,15 @@ def cmd_repair(args):
             install.install_boot_entry(acts, esp, args.yes)
         if acts.apply:
             sync.sync()
+            mark_boot_files_current()
     if not args.apply:
         print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+def mark_boot_files_current():
+    st = load_state()
+    st["boot_files_version"] = __version__
+    save_state(st)
 
 
 def cmd_uninstall(args):
@@ -559,10 +576,24 @@ def cmd_self_update(args):
     with lock():
         if args.rollback:
             selfupdate.rollback(acts)
+            changed = True
         else:
-            selfupdate.update(acts, channel=args.channel, force=args.force)
+            info = selfupdate.update(acts, channel=args.channel, force=args.force)
+            changed = bool(info.get("update_available") or args.force)
+    boot = changed and bool(install.load_manifest().get("esp_files"))
     if not args.apply:
+        if boot:
+            print("  [dry run] then refresh the boot files and menu with the new code "
+                  "(`eacsteam repair`, which shows and asks before any ESP write)", file=sys.stderr)
         print("\nThat was a dry run. Run again with --apply to do it.")
+        return
+    if boot:
+        # the new code's repair, in a new process: it's newer than this one and we released the lock
+        step("Refreshing the boot files with the new version")
+        r = subprocess.run([install.bin_path(), "repair", "--apply"] + (["--yes"] if args.yes else []))
+        if r.returncode != 0:
+            raise Error("the update is in place, but refreshing the boot files failed; "
+                        "run `sudo eacsteam repair --apply`")
 
 
 EPIC_READY = """

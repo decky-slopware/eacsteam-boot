@@ -20,7 +20,7 @@ tool (`bin/eacsteam`, `lib/eacsteam/`) + systemd units + (later) a Decky plugin.
 - Never leave the UEFI key store broken: db -> verify -> KEK -> verify -> PK last.
 - Installing must not break boot with Secure Boot OFF.
 - Foolproof guided wizard; note unknowns instead of guessing.
-- Commit and push as you go (branch `master`, remote griffi-gh/eacsteam-boot). Author and
+- Commit and push as you go (branch `master`, remote decky-slopware/eacsteam-boot). Author and
   committer are the maintainer (local git config); Claude only in a `Co-Authored-By:` trailer.
 - Python/Bash only, no exotic deps (SteamOS userland).
 - Priority: core features per plan first, then Decky plugin, Epic launcher/Fortnite

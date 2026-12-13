@@ -2,5 +2,5 @@ __pycache__/
 *.pyc
 /tests/vm/out/
 /decky/node_modules/
-/decky/dist/*.map
+/decky/dist/
 /build/

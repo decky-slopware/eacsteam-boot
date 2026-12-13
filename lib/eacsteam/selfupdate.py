@@ -22,7 +22,7 @@ import urllib.request
 from . import __version__, install
 from .common import STATE, Actions, Error, esp_path, log, run, warn
 
-REPO = "griffi-gh/eacsteam-boot"
+REPO = "decky-slopware/eacsteam-boot"
 UA = "eacsteam"
 DECKY_PLUGINS = "/home/deck/homebrew/plugins"
 

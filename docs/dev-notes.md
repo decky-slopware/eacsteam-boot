@@ -13,7 +13,7 @@ Where things stand on the maintainer's ROG Ally X (stock SteamOS 3.x, image A, r
   deck-uhid), steamos-manager, zram, TDP (SimpleDeckyTDP capped at 30 W via asus-armoury).
 - EAC service installed via Epic's standalone setup (sysext image in /var/lib/extensions,
   socket active, user 1000 authorized). Epic Games Launcher installed; Fortnite downloading.
-- Decky plugin installed from the zip (scripts/package-decky.sh works on-device without pnpm).
+- Decky plugin installed from a zip built with scripts/package-decky.sh (an old 0.1.0 build).
 
 Waiting on the device (next things to learn):
 1. Does Fortnite actually pass EAC (lobby vs error / "system not supported")? If it fails
@@ -203,7 +203,7 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   PKDefault/KEKDefault/dbDefault/dbxDefault present. mokutil isn't installed on SteamOS.
   → maintainer chose "factory now, own keys later": new SB_KEYS (auto|factory|owner),
   secureboot.key_mode(); setup skips steps 3/5 in factory mode. Test KeyMode.
-- package-decky.sh works without pnpm (uses committed dist/index.js) so it runs on the device.
+- (dropped later: dist/ is no longer committed; package-decky.sh always builds, pnpm or npx pnpm.)
 - SimpleDeckyTDP 1.0.8 on the EAC entry seemed to fall back to a plain AMD/EPP backend (stock: Asus).
   Both asus-nb-wmi ppt_* and asus-armoury ppt_pl1_spl/pl2_sppt/pl3_fppt exist on Bazzite
   (pl1 13 W, range 7-30), and the plugin supports both (prefers armoury). Cause not found;

@@ -52,7 +52,7 @@ firmware ──► SteamOS (stock entry, untouched)
 ## Quick start
 
 ```bash
-git clone https://github.com/griffi-gh/eacsteam-boot ~/eacsteam-boot
+git clone https://github.com/decky-slopware/eacsteam-boot ~/eacsteam-boot
 ```
 
 ```bash

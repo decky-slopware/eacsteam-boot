@@ -25,7 +25,7 @@ from . import efi
 from .common import STATE, REPO_DIR, Error, atomic_write, have, log, run, sha256_file, warn
 
 PINS = os.path.join(REPO_DIR, "config", "artifacts.json")
-UA = "eacsteam/1 (+https://github.com/griffi-gh/eacsteam-boot)"
+UA = "eacsteam/1 (+https://github.com/decky-slopware/eacsteam-boot)"
 
 
 def pins():
