@@ -176,6 +176,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   (shim only creates it when it's in the chain) → setup thought "not enrolled" and asked to
   queue again. Fix: mok.is_enrolled() → None when MokListRT isn't visible; setup then says to
   boot the eacsteam entry and re-run (MOK_VERIFY_HOWTO) instead of re-queueing.
+- **2026-12-13: 12/12 on the Ally X** with factory keys + ublue MOK, Secure Boot on: shim
+  approved by db (Microsoft Corporation UEFI CA 2011, PCR 7 event), shim validating, PCR 4
+  chain shim -> grub -> kernel, Bazzite 7.2.9 signed 'Universal Blue', MOKs fedoraca + ublue.
+  IOMMU: 1/28 groups passthrough (0000:64:00.0), accepted as handheld (chassis 30).
+  Next: step 7 (Epic launcher + EAC install) on the device.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
