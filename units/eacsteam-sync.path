@@ -1,0 +1,9 @@
+[Unit]
+Description=eacsteam: watch SteamOS's boot configuration
+
+[Path]
+PathChanged=@ESP@/SteamOS/conf
+Unit=eacsteam-sync.service
+
+[Install]
+WantedBy=multi-user.target

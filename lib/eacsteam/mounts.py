@@ -1,0 +1,135 @@
+"""EAC boot only: make the vendor kernel's modules visible and the directories
+EAC's installer writes to writable. Runs from eacsteam-eac-boot.service, which
+has ConditionKernelCommandLine=eacsteam.boot=eac: on SteamOS's own boots and
+the Secure Boot SteamOS entry nothing here runs.
+
+SteamOS's rootfs is read-only and replaced by updates, so nothing is written
+there. Instead (all mounts are in the boot's own namespace and vanish at reboot):
+
+  /usr/lib/modules         read-only overlay: the vendor tree from STATE on top
+                           of SteamOS's own (which keeps its neptune modules)
+  /usr/lib/systemd/system  overlay with its upper dir in STATE (EAC installs its
+  /usr/local/bin           service here; error 4 if it can't). Skipped if the
+                           directory is already writable (SteamOS binds
+                           /usr/local from /home on some versions).
+
+Upper directories may only ADD files: before each mount, anything in an upper
+dir that would hide a file SteamOS ships (after an update, say) is moved to a
+quarantine directory, never deleted.
+
+Why not systemd-sysext: a sysext overlays all of /usr read-only, which hides
+submounts such as SteamOS's /usr/local bind, can't provide the writable unit
+directory EAC needs, and would compete with any sysext SteamOS starts to use.
+"""
+
+import os
+import shutil
+import time
+
+from . import artifacts
+from .common import STATE, CMDLINE_MARKER, Error, is_readonly_mount, load_config, log, read_text, run, warn
+
+
+def booted_entry():
+    for a in (read_text("/proc/cmdline", "") or "").split():
+        if a.startswith(CMDLINE_MARKER + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def _escape(path):
+    return path.strip("/").replace("/", "-")
+
+
+def overlay_dirs(target):
+    base = os.path.join(STATE, "overlay", _escape(target))
+    return os.path.join(base, "upper"), os.path.join(base, "work"), os.path.join(base, "quarantine")
+
+
+def _is_overlay_mounted(target):
+    from .common import mountinfo
+    return any(m["mountpoint"] == target and m["fstype"] == "overlay" for m in mountinfo())
+
+
+def _prune_upper(upper, lower, quarantine):
+    """Move anything that would shadow a SteamOS file (or whiteouts) out of upper."""
+    moved = []
+    for dirpath, dirnames, filenames in os.walk(upper):
+        rel = os.path.relpath(dirpath, upper)
+        for name in filenames + [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]:
+            p = os.path.join(dirpath, name)
+            r = os.path.normpath(os.path.join(rel, name))
+            st = os.lstat(p)
+            whiteout = (st.st_mode & 0o170000) == 0o020000 and st.st_rdev == 0
+            if whiteout or os.path.lexists(os.path.join(lower, r)):
+                dst = os.path.join(quarantine, time.strftime("%Y%m%d-%H%M%S"), r)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.move(p, dst)
+                moved.append(r)
+    if moved:
+        warn(f"kept SteamOS's own files visible; moved shadowing copies to {quarantine}: {', '.join(moved)}")
+    return moved
+
+
+def mount_modules(kver):
+    target = "/usr/lib/modules"
+    if os.path.isdir(os.path.join(target, kver)):
+        log(f"{target}/{kver} already present")
+        return True
+    k = artifacts.kernel_by_release(kver)
+    if not k:
+        warn(f"no eacsteam kernel matches the running {kver}; modules unavailable")
+        return False
+    lower = os.path.join(artifacts.kernel_dir(k["id"]), "root", "usr", "lib", "modules")
+    run(["mount", "-t", "overlay", "eacsteam-modules", "-o", f"ro,lowerdir={lower}:{target}", target])
+    log(f"vendor modules for {kver} mounted over {target}")
+    return True
+
+
+def mount_writable(target):
+    if not os.path.isdir(target):
+        warn(f"{target} doesn't exist on this SteamOS image; can't make it writable")
+        return False
+    if _is_overlay_mounted(target) or not is_readonly_mount(target):
+        log(f"{target} is already writable")
+        return True
+    upper, work, quarantine = overlay_dirs(target)
+    os.makedirs(upper, mode=0o755, exist_ok=True)
+    os.makedirs(work, mode=0o700, exist_ok=True)
+    _prune_upper(upper, target, quarantine)
+    run(["mount", "-t", "overlay", "eacsteam-" + _escape(target), "-o",
+         f"lowerdir={target},upperdir={upper},workdir={work}", target])
+    log(f"{target} is writable for this boot (changes kept in {upper})")
+    return True
+
+
+def eac_boot_setup():
+    if booted_entry() != "eac":
+        log("not the EAC entry; nothing to do")
+        return
+    cfg = load_config()
+    kver = os.uname().release
+    have_modules = mount_modules(kver)
+    for d in cfg["WRITABLE_DIRS"].split():
+        try:
+            mount_writable(d)
+        except Error as e:
+            warn(str(e))
+    if have_modules:
+        # Coldplug ran before the modules were visible: load what SteamOS lists
+        # in modules-load.d and replay device events so drivers bind now.
+        run(["systemctl", "restart", "systemd-modules-load.service"], check=False)
+        run(["udevadm", "trigger", "--type=subsystems", "--action=add"], check=False)
+        run(["udevadm", "trigger", "--type=devices", "--action=add"], check=False)
+        run(["udevadm", "settle", "--timeout=45"], check=False)
+    # Units EAC installed into the writable unit directory weren't visible when
+    # systemd started: load them, and start the ones that are enabled.
+    run(["systemctl", "daemon-reload"], check=False)
+    upper, _, _ = overlay_dirs("/usr/lib/systemd/system")
+    if os.path.isdir(upper):
+        for f in sorted(os.listdir(upper)):
+            if f.endswith((".service", ".socket", ".timer", ".path")):
+                p = run(["systemctl", "is-enabled", f], check=False)
+                if p.stdout.strip() == "enabled":
+                    run(["systemctl", "start", "--no-block", f], check=False)
+                    log(f"started enabled unit {f}")

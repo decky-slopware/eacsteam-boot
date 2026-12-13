@@ -1,0 +1,13 @@
+# eacsteam: clear the one-shot boot choice after every boot, and repair
+# eacsteam's own files if a SteamOS update dropped any.
+[Unit]
+Description=eacsteam: finish boot (clear one-shot choice, self-check)
+RequiresMountsFor=@STATE@
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=@BIN@ boot-done
+
+[Install]
+WantedBy=multi-user.target

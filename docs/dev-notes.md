@@ -1,0 +1,94 @@
+# Developer notes (project memory)
+
+Durable facts gathered while building eacsteam. Update this file when you learn something.
+
+## EAC Linux v2 requirements (as Epic/Bazzite check them)
+- Kernel + modules signed by a well-known key; every enrolled MOK must be well-known;
+  custom owner keys go in **db**, not MOK.
+- TPM 2.0, Secure Boot on, measured boot (PCR 8/9 events).
+- IOMMU on, passthrough off — handhelds are exempt (Bazzite exempts Valve and chassis
+  types 30–32). We still add `iommu.passthrough=0` and drop `iommu=pt`.
+- `lockdown=integrity` explicitly on the cmdline, kexec disabled via
+  `sysctl.kernel.kexec_load_disabled=1`, BPF LSM in `lsm=`.
+- Fortnite Linux beta: launched 2026-12-02. Epic tested Bazzite, CachyOS, Fedora,
+  Omarchy, Ubuntu. Steam Deck/SteamOS listed as not supported (hence this project).
+
+## Boot chain
+firmware → Fedora shim 16.1-7 (MS-signed) → Fedora grub 2.12-81.fc45.
+- grub: no embedded config; reads grub.cfg from its own dir (EFI/eacsteam/);
+  prefix /EFI/fedora; 116 builtin modules (search_fs_uuid, ext2, btrfs, configfile,
+  loadenv, efifwsetup, tpm, linux, test, blscfg, regexp). Can't load modules from disk under SB.
+- ESP gets only a static stub grub.cfg → `configfile ($home)/.eacsteam/boot/grub.cfg`.
+  Kernels + initrd add-ons live on /home (ext4). Routine syncs never write the ESP.
+- One-shot boot: grubenv on /home (`next_entry`) + efibootmgr BootNext.
+- "SB entry" = a *copy* of Valve's kernel signed with the owner db key via sbctl, booted
+  by our shim+grub. Valve's grub/kernel are never signed or modified.
+
+## Pins (config/artifacts.json) — all verified against eacnix
+- shim rpm sha256 0a119f3488e5da27ca55c1864ee8e131afa5ecf27689385ba09b805eb00dd608
+- grub rpm sha256 30d2b7b28c338db39cba72f88112defcd32bcff9f5f1ce454fc1420368599e9d
+- Bazzite akmods layer e0282fd2bba3dd1f386c791c40c1d57b0dcc2b49586653a1a62659cb5859f7db
+  (ghcr, `Authorization: Bearer QQ==`), kver 7.2.9-ogc3.1.fc44.x86_64.
+  Newer tags exist (ogc-44 → 7.2.9-ogc7.1, ogc-45 → 7.3.8-ogc1.1, ogc-lts-44 → 6.18.64).
+- CachyOS EAC 7.3.7-3 sha 1f016955…4cc3, key pkg aa7af8ef…c48d.
+- sbctl 0.18-2 (Arch) 4b42e298…961f; needs libpcsclite.so.1 from pcsclite 2.5.5-1 (97a61e81…4c4c).
+
+## Kernels
+**Bazzite 7.2.9-ogc3.1 (default)**: hid-asus-ally + asus-armoury present; nvme/btrfs/ext4/vfat
+builtin; overlay/zram modules; uncompressed .ko; 684M modules. LOCK_DOWN_KERNEL_FORCE_NONE
+(so cmdline lockdown is required), LSM "yama,integrity,selinux,bpf,landlock,ipe",
+INTEGRITY_MACHINE_KEYRING=y. Signed by "ublue kernel"; MOK cert
+etc/pki/akmods/certs/akmods-ublue.der (ublue-os-akmods-addons). Extra kmods: xone, xpadneo,
+v4l2loopback, vhba, openrazer, wl.
+
+**CachyOS EAC 7.3.7-3 (alternative)**: signed by "CachyOS EAC Signing 2026 A" / CA "CachyOS EAC CA"
+(goes in db, `sbctl enroll-keys --append --partial db --custom`). Forced lockdown integrity,
+MODULE_SIG_FORCE, zstd modules, nvme/vfat/overlay as modules, **no hid-asus-ally**, 170M.
+On Epic's tested list but not on the October key list.
+
+## SteamOS layout
+esp (64M vfat), efi-A/B (32M vfat), rootfs-A/B (btrfs ro), var-A/B (ext4), home (ext4).
+- /etc is an overlay mounted in the initramfs (upper /var/lib/overlays/etc/upper).
+- steamcl → efi-X EFI/steamos/grubx64.efi → efi-X EFI/steamos/grub.cfg (no `search`, so
+  $root = efi-X) → kernel/initramfs.
+- `steamos-bootconf selected-image|this-image`; /dev/disk/by-partsets, by-partlabel.
+- Keep list (3.6+): /etc/atomic-update.conf.d/*.conf, one path per line; defaults
+  /usr/lib/rauc/atomic-update-keep.conf. Glob support unknown → list explicit paths.
+
+## Design decisions
+- Initrd = Valve's initramfs for the slot (read by grub straight from the slot fs) + an
+  appended small newc cpio with vendor modules for early boot (`rd.modules-load=`).
+- On EAC boot only (`eacsteam-eac-boot.service`, before sysinit): overlay
+  /usr/lib/modules with the vendor tree, writable overlays on /usr/lib/systemd/system and
+  /usr/local/bin (upper in STATE; upper may only ADD files — shadowing/whiteouts go to
+  quarantine), then modules-load restart, udev trigger, daemon-reload. Chosen over sysext.
+- Enrolment: backup vars → factory-default check → db (MS + own [+ CachyOS CA]) → verify →
+  KEK → verify → strong confirm → PK → verify SetupMode=0. Never overrides sbctl's OpROM refusal.
+- MOK: mokutil if present, else write MokNew/MokAuth ourselves (Arch's mokutil needs libcrypto.so.4).
+- Code lives in STATE/app/releases/<ver>, `current` symlink, STATE/bin/eacsteam → units call that.
+  Updating code never touches keys/kernels/state.
+
+## Epic Games Launcher (EGLv2, Tauri AppImage)
+- URL: https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.AppImage
+  (redirects to CDN; seen 0.134.0+gbf12404, 172755448 bytes).
+- Scheme handler x-scheme-handler/com.epicgames.launcher; data dir com.epicgames.eglv2.
+- Installs EAC via pkexec (zenity fallback); bundled GE-Proton11-14 pin; self-updates
+  in place (needs TMPDIR on the same fs); reads SB EFI vars itself.
+- EAC service reportedly `easyanticheat_eos`; writes /usr/local/bin and
+  /usr/lib/systemd/system (error 4 if they aren't writable) → our writable overlays.
+
+## Unverified / open
+- Does `sbctl enroll-keys --partial db --microsoft` include the MS certs? (check with `--export esl`)
+- Does SteamOS's mkinitcpio initramfs honour `rd.modules-load=`? (fallback: modules.alias autoload)
+- Does the keep list accept globs?
+- Valve's grub can't verify kernels under SB (assumed; never relied on).
+
+## Test environment (cloud container)
+QEMU + OVMF (OVMF_CODE_4M.secboot.fd; OVMF_VARS_4M.ms.fd = MS keys + SB on; OVMF_VARS_4M.fd = setup
+mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /dev/kvm (TCG only).
+
+## Progress log
+- c7e4d13: common, efi, steamos, artifacts, initrd + pins.
+- next commit: bootcfg, sync, mounts, secureboot, mok, check, install, units.
+- TODO: cli.py + wizard, `__init__`, bin/eacsteam, recon.sh + docs/recon.md, tests (unit + QEMU),
+  Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.

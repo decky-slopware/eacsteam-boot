@@ -1,0 +1,19 @@
+# eacsteam: on the EAC entry only, make the vendor kernel's modules visible and
+# the directories EAC's installer writes to writable. Does nothing on any other boot.
+[Unit]
+Description=eacsteam: EAC boot setup (vendor modules, writable EAC dirs)
+DefaultDependencies=no
+ConditionKernelCommandLine=eacsteam.boot=eac
+RequiresMountsFor=@STATE@
+After=local-fs.target systemd-udevd.service
+Before=sysinit.target systemd-tmpfiles-setup.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=150
+ExecStart=@BIN@ eac-boot-setup
+
+[Install]
+WantedBy=sysinit.target

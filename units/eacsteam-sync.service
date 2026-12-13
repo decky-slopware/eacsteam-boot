@@ -1,0 +1,12 @@
+# eacsteam: point the eacsteam menu at the SteamOS image that boots next.
+# Started by eacsteam-sync.path (SteamOS changed its boot config, e.g. after
+# an update) and eacsteam-sync.timer. Fails closed: on error the previous menu stays.
+[Unit]
+Description=eacsteam: sync boot entries with SteamOS
+RequiresMountsFor=@STATE@
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=@BIN@ sync --unit --settle 30
