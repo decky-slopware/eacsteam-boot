@@ -88,7 +88,7 @@ def journey(s=None):
     failed = [c for c in checks if c["status"] == "fail"]
     steps = {
         "install": installed,
-        "key": installed and (mode == "factory" or bool(sbs.get("owner_db_enrolled"))) and
+        "key": installed and (mode == "factory" or (bool(sbs.get("owner_db_enrolled")) and not s["setup_mode"])) and
                (trust != "mok" or bool(s["mok_enrolled"]) or (s["mok_enrolled"] is None and bool(st.get("mok_queued"))
                                                                and not s["mok_pending"])),
         "secure-boot": bool(s["secure_boot"]),
@@ -113,6 +113,10 @@ def journey(s=None):
         return nxt("install", "repair", "Update the boot files",
                    f"eacsteam is now {s['version']}. Refresh its boot files and menu to match "
                    "(a dry run shows exactly what changes).")
+    if s["setup_mode"] and (mode == "owner" or sbs.get("owner_db_enrolled")):
+        return nxt("key", "setup", "Finish enrolling your keys",
+                   "The firmware is still in Setup Mode (everything boots). Run setup again to enroll "
+                   "the rest; it picks up where it stopped.")
     if mode == "owner" and not sbs.get("owner_db_enrolled"):
         if not s["setup_mode"]:
             return nxt("key", "own-keys-clear", "Clear the factory keys",
