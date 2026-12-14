@@ -331,7 +331,10 @@ function Content() {
             <li>Secure Boot Mode: Custom, Key Management: Clear Secure Boot keys</li>
             <li>Save and exit. SteamOS starts; open this panel again</li>
           </ol>
-        </>, "Restart into the BIOS")) await bootTo("eac", "bios");
+        </>, "Restart into the BIOS")) {
+          const r = await bootTo("eac", "bios");
+          if (!r.ok) showText("Can't restart into the BIOS", r.output);
+        }
         return;
       case "reboot-bios":
         if (await explain("Turn Secure Boot on", <>

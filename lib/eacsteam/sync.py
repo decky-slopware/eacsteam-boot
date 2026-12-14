@@ -16,6 +16,7 @@ boot, and every few hours. It is idempotent and fails closed:
 """
 
 import json
+import re
 import os
 import shutil
 import time
@@ -313,6 +314,15 @@ def set_next(entry):
         return   # unchanged: don't write the ESP
     path = os.path.join(boot_dir(), "grubenv")
     atomic_write(path, bootcfg.grubenv({"next_entry": entry}))
+
+
+def menu_entries():
+    """Entry ids in the menu.cfg that's on the ESP now (not what the last sync remembered)."""
+    try:
+        with open(os.path.join(boot_dir(), "menu.cfg")) as f:
+            return re.findall(r"^menuentry .* --id ([A-Za-z0-9_-]+) \{", f.read(), re.M)
+    except (OSError, Error):
+        return []
 
 
 def get_next():

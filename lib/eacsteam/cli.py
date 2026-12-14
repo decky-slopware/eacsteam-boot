@@ -470,10 +470,10 @@ def cmd_boot(args):
             ours = install.our_entries()
             if not ours:
                 raise Error("eacsteam isn't installed (`sudo eacsteam setup`)")
-            ids = (load_state().get("last_sync") or {}).get("entries", [])
+            ids = sync.menu_entries()
             if target not in ids:
                 raise Error(f"the boot menu has no '{target}' entry (have: {', '.join(ids) or 'none'})"
-                            + ("; the Secure Boot entry needs your own keys" if target == "sb" else ""))
+                            + ("; the Valve-kernel entry needs your own keys" if target == "sb" else ""))
             sync.set_next(target)
             run(["efibootmgr", "--bootnext", f"{ours[0]['num']:04X}"])
             log(f"next boot: {target} (once; afterwards the normal default applies)")
@@ -494,7 +494,7 @@ def cmd_default(args):
     target = args.entry
     with lock():
         if target in ("eac", "sb"):
-            ids = (load_state().get("last_sync") or {}).get("entries", [])
+            ids = sync.menu_entries()
             if target not in ids:
                 raise Error(f"the boot menu has no '{target}' entry (have: {', '.join(ids) or 'none'})"
                             + ("; the Valve-kernel entry needs your own keys" if target == "sb" else ""))
