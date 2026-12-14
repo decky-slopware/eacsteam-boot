@@ -29,6 +29,9 @@ EGL_URL = ("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api
 SCHEME = "com.epicgames.launcher"
 FORTNITE_URI = f"{SCHEME}://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true"
 DESKTOP_NAME = "eacsteam-epic-games-launcher.desktop"
+# EGL v2's argument parser knows "minimized" (seen in its strings, with StartHidden* startup
+# modes); the exact spelling it wants is unverified on a device.
+START_MINIMIZED = "-minimized"
 UA = "eacsteam"
 
 
@@ -128,7 +131,7 @@ def shortcut_specs(p=None):
         {"name": "Epic Games Launcher", "exe": p["wrapper"], "start_dir": os.path.dirname(p["wrapper"]),
          "launch_options": ""},
         {"name": "Fortnite", "exe": p["wrapper"], "start_dir": os.path.dirname(p["wrapper"]),
-         "launch_options": f"'{FORTNITE_URI}'"},
+         "launch_options": f"{START_MINIMIZED} '{FORTNITE_URI}'"},
     ]
 
 
@@ -150,8 +153,12 @@ def _download(dst, u):
     return final
 
 
+SECRET_SERVICE_BINS = ("ksecretd", "kwalletd6", "kwalletd5")
+
+
 def wrapper_script(p):
     tmp, app = shlex.quote(p["tmp"]), shlex.quote(p["appimage"])
+    bins = " ".join(SECRET_SERVICE_BINS)
     return f"""#!/bin/bash
 # Written by eacsteam. Starts the Epic Games Launcher AppImage.
 # TMPDIR is on the same filesystem as the AppImage so its self-updater can replace it.
@@ -161,40 +168,23 @@ APP={app}
 if ! command -v fusermount >/dev/null 2>&1 && ! command -v fusermount3 >/dev/null 2>&1; then
   export APPIMAGE_EXTRACT_AND_RUN=1
 fi
-# The launcher keeps its sign-in in the Secret Service (KWallet on SteamOS). Plasma starts
-# it in Desktop Mode; Game Mode doesn't, so the launcher would look signed out there.
-# Start KWallet's daemon if nothing owns org.freedesktop.secrets (unverified on device).
-has_secrets() {{
-  busctl --user status org.freedesktop.secrets >/dev/null 2>&1
-}}
-if ! has_secrets; then
-  for d in ksecretd kwalletd6 kwalletd5; do
+# The launcher keeps its sign-in in the Secret Service (KWallet). Desktop Mode runs KWallet,
+# Game Mode doesn't: start it for the launcher's lifetime only, and stop it again after.
+wallet=
+if ! busctl --user status org.freedesktop.secrets >/dev/null 2>&1; then
+  for d in {bins}; do
     if command -v "$d" >/dev/null 2>&1; then
-      ( setsid "$d" >/dev/null 2>&1 & )
-      for _ in $(seq 30); do has_secrets && break; sleep 0.1; done
+      "$d" >/dev/null 2>&1 &
+      wallet=$!
+      for _ in $(seq 30); do busctl --user status org.freedesktop.secrets >/dev/null 2>&1 && break; sleep 0.1; done
       break
     fi
   done
 fi
-exec "$APP" "$@"
-"""
-
-
-SECRET_SERVICE_BINS = ("/usr/bin/ksecretd", "/usr/bin/kwalletd6", "/usr/bin/kwalletd5")
-
-
-def secrets_activation():
-    """A per-user D-Bus activation file for the Secret Service, so the launcher's sign-in
-    (kept there) can be read in Game Mode too, wherever it's started from (its own Steam
-    shortcut included). Plasma starts KWallet in Desktop Mode; there the name already has an
-    owner and this file is never used. None when no KWallet daemon is installed."""
-    exe = next((b for b in SECRET_SERVICE_BINS if os.path.exists(b)), None)
-    if not exe:
-        return None
-    return f"""# Written by eacsteam: start KWallet's Secret Service on demand (Game Mode has none).
-[D-BUS Service]
-Name=org.freedesktop.secrets
-Exec={exe}
+"$APP" "$@"
+rc=$?
+[ -n "$wallet" ] && kill "$wallet" 2>/dev/null
+exit $rc
 """
 
 
@@ -230,11 +220,13 @@ def install(actions, update=False):
         _mkdirs(os.path.dirname(p["wrapper"]), u)
         atomic_write(p["wrapper"], wrapper_script(p), mode=0o755)
         _chown(p["wrapper"], u)
-        act = secrets_activation()
-        if act and not os.path.exists(p["secrets_dbus"]):
-            _mkdirs(os.path.dirname(p["secrets_dbus"]), u)
-            atomic_write(p["secrets_dbus"], act)
-            _chown(p["secrets_dbus"], u)
+        # older versions started KWallet for the whole session through this file
+        try:
+            with open(p["secrets_dbus"]) as f:
+                if "Written by eacsteam" in f.read():
+                    os.unlink(p["secrets_dbus"])
+        except OSError:
+            pass
         _mkdirs(os.path.dirname(p["desktop"]), u)
         atomic_write(p["desktop"], desktop_entry(p))
         _chown(p["desktop"], u)

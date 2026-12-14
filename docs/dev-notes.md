@@ -356,6 +356,14 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   restart (was boot; now restarts unless --later), update (self-update, --undo), kernel (use),
   keys (own, create, mok), anticheat (remove), launcher (remove), desktop, uninstall
   --everything; targets eac/secure/steamos. Old names mapped in cli.rename_old/normalize.
+- EGL v2 CLI (strings of usr/bin/EpicGamesLauncher, 2026-12-14 build): parser list
+  "installer-session-id utm shell-attach-relaunch minimized background launch-link silent-link
+  -epicenv= --epicenv -applabel= --applabel"; startup modes App.Startup.StartHiddenOnLogin /
+  StartHiddenLinkActivation; setting minimizeToTray. Fortnite shortcut now passes `-minimized`
+  (spelling UNVERIFIED on the device). KWallet: the session-wide D-Bus activation file is gone
+  (removed on install if ours); egl.sh starts ksecretd/kwalletd* only when nothing owns
+  org.freedesktop.secrets, runs the launcher (no exec), then kills the wallet it started.
+  Tested with stand-ins; not yet on the device.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

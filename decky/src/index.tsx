@@ -197,7 +197,11 @@ function knownShortcuts(): Record<string, number> {
 async function ensureShortcuts(specs: EpicStatus["shortcuts"]): Promise<Record<string, number>> {
   const known = knownShortcuts();
   for (const s of specs) {
-    if (known[s.name] && appStore?.GetAppOverviewByAppID?.(known[s.name])) continue;
+    if (known[s.name] && appStore?.GetAppOverviewByAppID?.(known[s.name])) {
+      // older versions used other launch options (e.g. no -minimized)
+      SteamClient.Apps.SetShortcutLaunchOptions(known[s.name], s.launch_options);
+      continue;
+    }
     const id: number = await SteamClient.Apps.AddShortcut(s.name, s.exe, s.start_dir, s.launch_options);
     SteamClient.Apps.SetShortcutName(id, s.name);
     SteamClient.Apps.SetShortcutLaunchOptions(id, s.launch_options);
