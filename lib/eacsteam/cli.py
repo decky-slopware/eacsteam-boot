@@ -478,6 +478,9 @@ def cmd_boot(args):
             run(["efibootmgr", "--bootnext", f"{ours[0]['num']:04X}"])
             log(f"next boot: {target} (once; afterwards the normal default applies)")
     if args.firmware_setup:
+        # keys may get cleared in there: never go without a current backup
+        d = secureboot.backup_vars()
+        log(f"Secure Boot keys backed up ({d})")
         run(["systemctl", "reboot", "--firmware-setup"])
     elif args.reboot:
         run(["systemctl", "reboot"])
@@ -707,6 +710,7 @@ def cmd_setup(args):
                     secureboot.backup_vars(force=True)
                     print(SETUP_MODE_HOWTO)
                     if not args.no_reboot and confirm("Reboot into the BIOS now?", args.yes):
+                        secureboot.backup_vars()
                         run(["systemctl", "reboot", "--firmware-setup"])
                     return
                 secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes,
@@ -756,6 +760,7 @@ def cmd_setup(args):
         if not sb_on:
             print(REBOOT_BIOS_HOWTO.format(mok=MOK_STEP if not mok_ok else "", finish=FINISH))
             if not args.no_reboot and confirm("Reboot into the BIOS now?", args.yes):
+                secureboot.backup_vars()
                 run(["systemctl", "reboot", "--firmware-setup"])
         else:
             print(REBOOT_EAC_HOWTO.format(mok=MOK_STEP if not mok_ok else "", finish=FINISH))
