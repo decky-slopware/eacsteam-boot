@@ -1,11 +1,15 @@
 {
   "_comment": "Artwork for the Fortnite shortcut, downloaded when the plugin creates it (images from SteamGridDB, not stored in this repo). An empty URL skips that slot.",
   "fortnite": {
-    "portrait": "",
+    "portrait": "https://cdn2.steamgriddb.com/grid/4944e4ea87bc6821ae44cfbc7821ae26.png",
     "wide": "",
-    "hero": "",
-    "logo": "",
-    "icon": "",
-    "logo_position": {"pinnedPosition": "BottomLeft", "nWidthPct": 50, "nHeightPct": 31}
+    "hero": "https://cdn2.steamgriddb.com/hero/33e4954478a4c91de8be3b9feb28e972.png",
+    "logo": "https://cdn2.steamgriddb.com/logo/c182dc5c90dc87dfee9cd309c33f19b3.png",
+    "icon": "https://cdn2.steamgriddb.com/icon/9425be43ba92c2b4454ca7bf602efad8.png",
+    "logo_position": {
+      "pinnedPosition": "BottomLeft",
+      "nWidthPct": 50,
+      "nHeightPct": 31
+    }
   }
 }

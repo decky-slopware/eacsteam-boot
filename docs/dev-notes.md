@@ -370,7 +370,8 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   shortcut and shows the reason + fix (restart and play / Desktop / open QAM Decky tab). Only the
   Fortnite shortcut is made (launcher stays in Desktop Mode's menu); the old launcher shortcut is
   removed, the existing Fortnite one updated in place (keeps its id and artwork). Artwork
-  (config/artwork.json, SteamGridDB URLs, applied only to new shortcuts): URLs still empty.
+  (config/artwork.json, SteamGridDB URLs, applied only to new shortcuts): portrait/hero/logo/icon
+  set, sha256-verified against the maintainer's files; wide (920x430, sha 42780242…) still empty.
   Maintainer's current Fortnite art (SGDB game 36136): sha256 portrait 4db4f973…, wide 42780242…,
   hero dc2d7c26…, logo 77b0615b…, icon 0e4b6ee4…; logo BottomLeft 50%/31%.
 - (old) TODO: tests (unit + QEMU),
