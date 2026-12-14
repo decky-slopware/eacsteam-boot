@@ -403,6 +403,7 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   keep-alive). Process name (comm) is unaffected: "EpicGamesLaunch" (AppRun.wrapped is a 31 KB
   starter that execs usr/bin/EpicGamesLauncher; the AppImage runtime process also has that comm).
   0.3.6 matches by comm in both. Lesson: don't pgrep -f for apps that rewrite argv.
+- 0.3.6 on the Ally: Fortnite from the library starts with no launcher window in Game Mode (maintainer: works).
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
