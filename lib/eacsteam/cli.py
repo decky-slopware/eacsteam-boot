@@ -63,8 +63,7 @@ def gather_status():
         "firmware_default": _safe(lambda: {"eacsteam": cfg["DEFAULT_ENTRY"]}.get(install.firmware_default(),
                                                                                  install.firmware_default()))
                             if entries else None,
-        "boot_update_needed": bool(esp and os.path.isdir(install.esp_dir(esp)) and entries
-                                   and st.get("boot_files_version") != __version__),
+        "boot_update_needed": _safe(lambda: boot_files_outdated(esp)) if esp and entries else False,
     }
 
 
@@ -378,6 +377,16 @@ def cmd_repair(args):
             mark_boot_files_current()
     if not args.apply:
         print("\nThat was a dry run. Run again with --apply to do it.")
+
+
+def boot_files_outdated(esp):
+    """True when eacsteam's files on the ESP differ from what this version installs: the
+    boot loader, its stub, or a kernel. The menu isn't counted, sync rewrites it by itself."""
+    if not os.path.isdir(install.esp_dir(esp)):
+        return False
+    if install.esp_problems(esp, install.esp_stub_text(esp)):
+        return True
+    return any(sync.esp_kernel_stale(k["id"]) for k in artifacts.installed_kernels())
 
 
 def mark_boot_files_current():

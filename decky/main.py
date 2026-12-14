@@ -244,6 +244,10 @@ class Plugin:
             r = await run("repair", "--etc-only", "--apply")
             if r["code"] != 0:
                 decky.logger.warning("repair --etc-only failed: %s", r["stderr"])
+            # the menu is the one ESP file eacsteam keeps current by itself
+            r = await run("sync")
+            if r["code"] != 0:
+                decky.logger.warning("sync failed: %s", r["stderr"])
 
     async def _unload(self):
         pass
