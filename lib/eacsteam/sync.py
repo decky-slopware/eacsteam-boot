@@ -320,7 +320,7 @@ def menu_entries():
     """Entry ids in the menu.cfg that's on the ESP now (not what the last sync remembered)."""
     try:
         with open(os.path.join(boot_dir(), "menu.cfg")) as f:
-            return re.findall(r"^menuentry .* --id ([A-Za-z0-9_-]+) \{", f.read(), re.M)
+            return re.findall(r"^menuentry .* --id '?([A-Za-z0-9_-]+)'? \{", f.read(), re.M)
     except (OSError, Error):
         return []
 
