@@ -282,9 +282,19 @@ class Actions:
         return self.do(desc, run, cmd)
 
 
+_PRECONFIRMED = False
+
+
+def set_preconfirmed(on=True):
+    """The user approved the whole plan up front (setup): later ordinary confirmations pass.
+    Strong ones (the PK) still ask."""
+    global _PRECONFIRMED
+    _PRECONFIRMED = on
+
+
 def confirm(question, assume_yes=False, strong=False):
     """Ask before something outward-facing. strong=True requires typing 'yes'."""
-    if assume_yes and not strong:
+    if (assume_yes or _PRECONFIRMED) and not strong:
         return True
     if os.environ.get("EACSTEAM_CONFIRMED") == "1":
         # Set only by the Decky plugin, after it showed this exact plan (the dry-run

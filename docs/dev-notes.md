@@ -341,6 +341,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   in Setup Mode WORKS on ASUS/AMI). Quirk: SetupMode stays 1 after the PK write until the next
   reset (AMI), so the post-PK "still Setup Mode" check was wrong → now checks the PK var holds
   our cert (secureboot.pk_is_ours) and says it applies at the next restart.
+- Setup progress (0.2.4): cli.setup_progress() derives a checklist from the machine (install, apps,
+  keys, mok, secure-boot, checks, fortnite; done/todo/waiting/failed/skip), in status --json
+  `progress`; failures recorded per step (state setup_failed, cleared on success). setup --apply
+  prints it, asks ONE y/N (plugin: its dialog), then preconfirms ordinary confirms; only the PK
+  still needs a typed yes. Plugin shows the checklist and the last failure.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

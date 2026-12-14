@@ -54,6 +54,8 @@ interface Status {
   steam_deck: string | null;
   boot_update_needed: boolean;
   firmware_default: "eac" | "sb" | "stock" | "other" | null;
+  progress: { id: string; title: string; state: "done" | "todo" | "waiting" | "failed" | "skip"; detail: string }[];
+  setup_failed: { step: string; error: string } | null;
   esp_free_mib: number | null;
   next: Next;
 }
@@ -80,7 +82,6 @@ const currentTask = callable<[], { id: string; title: string } | null>("current_
 const MUTED = "#8b929a";
 const GOOD = "#59bf40";
 const BAD = "#d94126";
-const ACCENT = "#1a9fff";
 
 const small = { fontSize: "12px", color: MUTED, lineHeight: "16px" } as const;
 const mono = {
@@ -98,29 +99,33 @@ function showText(title: string, text: string) {
   showModal(<ConfirmModal strTitle={title} strOKButtonText="Close" bAlertDialog={true}><Log text={text} /></ConfirmModal>);
 }
 
-const STEPS: { id: StepId; label: string }[] = [
-  { id: "install", label: "Install" },
-  { id: "key", label: "Kernel key" },
-  { id: "secure-boot", label: "Secure Boot" },
-  { id: "eac", label: "Anti-cheat" },
-  { id: "epic", label: "Fortnite" },
-];
+type Prog = Status["progress"][number];
+const STATE_COLOR: Record<Prog["state"], string> = {
+  done: GOOD, failed: BAD, waiting: "#e8a33d", todo: "rgba(255,255,255,0.15)", skip: "rgba(255,255,255,0.08)",
+};
 
-function Steps({ next }: { next: Next }) {
+function Steps({ progress, open, onToggle }: { progress: Prog[]; open: boolean; onToggle: () => void }) {
+  const shown = progress.filter((p) => p.state !== "skip");
+  const done = shown.filter((p) => p.state === "done").length;
   return (
-    <div style={{ display: "flex", gap: "4px", margin: "2px 0 10px" }}>
-      {STEPS.map((s) => {
-        const done = next.steps[s.id];
-        const current = !done && next.step === s.id;
-        return (
-          <div key={s.id} style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ height: "3px", borderRadius: "2px", background: done ? GOOD : current ? ACCENT : "rgba(255,255,255,0.15)" }} />
-            <div style={{ ...small, fontSize: "10px", marginTop: "3px", overflow: "hidden", textOverflow: "ellipsis",
-              whiteSpace: "nowrap", color: current ? "#fff" : MUTED }}>{s.label}</div>
+    <Field label={`Setup: ${done} of ${shown.length}`} bottomSeparator="none" padding="compact"
+      onActivate={onToggle} focusable={true} highlightOnFocus={true}
+      description={
+        <div>
+          <div style={{ display: "flex", gap: "3px", margin: "4px 0" }}>
+            {shown.map((p) => <div key={p.id} style={{ flex: 1, height: "3px", borderRadius: "2px", background: STATE_COLOR[p.state] }} />)}
           </div>
-        );
-      })}
-    </div>
+          {open && shown.map((p) => (
+            <div key={p.id} style={{ display: "flex", gap: "6px", alignItems: "baseline", margin: "3px 0" }}>
+              <span style={{ width: "10px", color: STATE_COLOR[p.state] }}>{p.state === "done" ? "✓" : p.state === "failed" ? "!" : p.state === "waiting" ? "…" : "·"}</span>
+              <span style={{ color: p.state === "done" ? MUTED : "#dcdedf" }}>
+                {p.title}
+                {p.detail && <span style={{ ...small, display: "block" }}>{p.detail}</span>}
+              </span>
+            </div>
+          ))}
+        </div>
+      } />
   );
 }
 
@@ -279,6 +284,7 @@ function Content() {
   const [checks, setChecks] = useState<CheckRow[] | null>(null);
   const [showChecks, setShowChecks] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
   const [pinned, setPinned] = useState<{ id: string; title?: string }[]>([]);
   const [job, setJob] = useState<{ id: string; title: string } | null>(null);
   const promptedUpdate = useRef(false);
@@ -411,12 +417,17 @@ function Content() {
 
       {st && n && (
         <PanelSection>
-          {n.action !== "unsupported" && <PanelSectionRow><Steps next={n} /></PanelSectionRow>}
+          {n.action !== "unsupported" && st.progress?.length > 0 && (
+            <PanelSectionRow><Steps progress={st.progress} open={showSteps} onToggle={() => setShowSteps(!showSteps)} /></PanelSectionRow>
+          )}
           <PanelSectionRow>
             <div style={{ fontSize: "15px", fontWeight: 600, marginBottom: "2px" }}>
               {n.action === "play" ? "Ready to play" : n.title}
             </div>
             <div style={small}>{n.detail}</div>
+            {st.setup_failed && (
+              <div style={{ ...small, color: BAD, marginTop: "4px" }}>Last run stopped: {st.setup_failed.error}</div>
+            )}
           </PanelSectionRow>
           {n.action !== "unsupported" && (
             <PanelSectionRow>

@@ -10,7 +10,7 @@ import time
 
 from . import __version__, artifacts, check, eac, efi, epic, install, mok, mounts, secureboot, selfupdate, steamos, sync
 from .common import (BOOT_LABEL, STATE, Actions, Error, confirm, esp_path, load_config, load_state, lock, log,
-                     require_root, run, save_config_value, save_state, set_quiet, step, warn, steam_deck, STEAM_DECK_WARNING)
+                     require_root, run, save_config_value, save_state, set_quiet, step, warn, steam_deck, STEAM_DECK_WARNING, set_preconfirmed)
 
 
 def out(args, data, text=None):
@@ -57,6 +57,7 @@ def gather_status():
         "mok_pending": mok.pending() if os.path.isdir(efi.EFIVARS) else False,
         "mok_enrolled": active_mok_enrolled(cfg, st),
         "setup_step": st.get("setup_step"),
+        "setup_failed": st.get("setup_failed"),
         "last_check": st.get("last_check"),
         "steam_deck": steam_deck(),
         "boot_files_version": st.get("boot_files_version"),
@@ -195,6 +196,7 @@ def cmd_status(args):
     if s["etc_problems"]:
         lines.append(f"needs repair:    {len(s['etc_problems'])} file(s) in /etc (run `sudo eacsteam repair --apply`)")
     s["next"] = journey(s)
+    s["progress"] = _safe(lambda: setup_progress(s)) or []
     n = s["next"]
     if os.geteuid() != 0:
         lines.append("(not root: some of eacsteam's state can't be read; `sudo eacsteam status` shows all)")
@@ -675,7 +677,106 @@ def _mok_cert(kid):
         return f.read()
 
 
+SETUP_STEPS = [
+    ("install", "Boot files and boot entry"),
+    ("apps", "Epic Games Launcher and Easy Anti-Cheat"),
+    ("keys", "Secure Boot keys"),
+    ("mok", "Kernel key (MOK)"),
+    ("secure-boot", "Secure Boot on"),
+    ("checks", "Epic's checks pass on SteamOS EAC"),
+    ("fortnite", "Fortnite installed"),
+]
+
+
+def setup_progress(s=None):
+    """[{id, title, state, detail}] from what's actually on the machine; state is done, todo,
+    waiting (needs a restart or the BIOS), failed (last run stopped here) or skip."""
+    s = s or gather_status()
+    st = load_state()
+    cfg = load_config()
+    j = s.get("next") or journey(s)
+    sbs = _safe(secureboot.status) or {}
+    trust = next((k["trust"] for k in s["kernels"] if k["id"] == s["active_kernel"]), None)
+    checks = (s.get("last_check") or {}).get("results") or []
+    failed = st.get("setup_failed") or {}
+    out = []
+
+    def add(i, state, detail=""):
+        if failed.get("step") == i and state != "done":
+            state, detail = "failed", failed.get("error", "")
+        out.append({"id": i, "title": dict(SETUP_STEPS)[i], "state": state, "detail": detail})
+
+    add("install", "done" if j["steps"]["install"] else "todo")
+    add("apps", "done" if j["epic_installed"] and j["eac_ready"] else "todo")
+    if j["key_mode"] == "owner":
+        if sbs.get("owner_pk_enrolled") and sbs.get("owner_db_enrolled"):
+            add("keys", "done", "your own keys" + (" (applied at the next restart)" if s["setup_mode"] else ""))
+        elif s["setup_mode"]:
+            add("keys", "todo", "Setup Mode: ready to enroll")
+        else:
+            add("keys", "waiting", "clear the factory keys in the BIOS once")
+    else:
+        add("keys", "done" if j["key_mode"] == "factory" else "todo",
+            "factory keys" if j["key_mode"] == "factory" else "")
+    if trust != "mok":
+        add("mok", "skip", "not needed for this kernel")
+    elif s["mok_enrolled"]:
+        add("mok", "done")
+    elif s["mok_pending"] or (s["mok_enrolled"] is None and st.get("mok_queued")):
+        add("mok", "waiting", "confirm it on the blue screen at the next SteamOS EAC start")
+    else:
+        add("mok", "todo")
+    add("secure-boot", "done" if s["secure_boot"] else "waiting", "" if s["secure_boot"] else "turn it on in the BIOS")
+    if checks and s["booted"] == "eac":
+        bad = [c["requirement"] for c in checks if c["status"] == "fail"]
+        add("checks", "failed" if bad else "done", ", ".join(bad))
+    else:
+        add("checks", "waiting", "checked by itself on the next SteamOS EAC start")
+    add("fortnite", "done" if j["fortnite_dir"] else "todo", "" if j["fortnite_dir"] else
+        "Desktop Mode: sign in to Epic, install Fortnite")
+    return out
+
+
+PROGRESS_MARK = {"done": "[x]", "todo": "[ ]", "waiting": "[~]", "failed": "[!]", "skip": "[-]"}
+
+
+def print_progress(steps, title="Progress"):
+    print(f"\n{title}:")
+    for p in steps:
+        print(f"  {PROGRESS_MARK[p['state']]} {p['title']}" + (f"  ({p['detail']})" if p["detail"] else ""))
+
+
+class track:
+    """Record which setup step is running; a failure is kept in state until that step succeeds."""
+
+    def __init__(self, step_id):
+        self.id = step_id
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, et, ev, tb):
+        st = load_state()
+        if et is None:
+            if (st.get("setup_failed") or {}).get("step") == self.id:
+                st.pop("setup_failed")
+        elif issubclass(et, Error):
+            st["setup_failed"] = {"step": self.id, "error": str(ev), "time": int(time.time())}
+        save_state(st)
+        return False
+
+
 def cmd_setup(args):
+    try:
+        return _setup(args)
+    finally:
+        if getattr(args, "apply", False):
+            after = _safe(setup_progress)
+            if after:
+                print_progress(after, "Progress now")
+
+
+def _setup(args):
     require_root()
     if not steamos.is_steamos() and not args.force:
         raise Error("this isn't SteamOS (use --force to continue anyway)")
@@ -695,9 +796,23 @@ def cmd_setup(args):
         if not args.apply:
             do_install(acts, args.yes)
             print(setup_preview(cfg))
+            prog = _safe(setup_progress)
+            if prog:
+                print_progress(prog, "Where things stand")
             print("\nThat was a dry run. Run `sudo eacsteam setup --apply` to do it.")
             return
-        do_install(acts, args.yes)
+        before = _safe(setup_progress) or []
+        if before:
+            print_progress(before, "Where things stand")
+        todo = [p["title"] for p in before if p["state"] in ("todo", "failed")]
+        if todo:
+            print("\nThis run does what it can now: " + "; ".join(todo) + ".")
+        if not (args.yes or os.environ.get("EACSTEAM_CONFIRMED") == "1"):
+            if not confirm("Go ahead? (the PK step, if it comes up, still asks you to type 'yes')"):
+                raise Error("cancelled; nothing was changed")
+        set_preconfirmed(True)
+        with track("install"):
+            do_install(acts, args.yes)
         if efi.is_uefi():
             secureboot.backup_vars()  # no-op when nothing changed since the last one
         st = load_state()
@@ -711,8 +826,9 @@ def cmd_setup(args):
         mode = secureboot.key_mode(cfg, meta["trust"], sb)
 
         step("Epic Games Launcher and Easy Anti-Cheat's service")
-        epic.install(acts)
-        eac.install(acts)
+        with track("apps"):
+            epic.install(acts)
+            eac.install(acts)
 
         if mode == "owner":
             # Advanced route (SB_KEYS=owner): own keys in db, needs Setup Mode once.
@@ -727,8 +843,9 @@ def cmd_setup(args):
                         secureboot.backup_vars()
                         run(["systemctl", "reboot", "--firmware-setup"])
                     return
-                secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes,
-                                  keep_vendor=cfg.get("SB_KEEP_VENDOR_CERTS", "yes") != "no")
+                with track("keys"):
+                    secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes,
+                                      keep_vendor=cfg.get("SB_KEEP_VENDOR_CERTS", "yes") != "no")
                 sync.sync()  # the Valve-kernel entry, now that the key is in db
         else:
             step("Secure Boot keys: keeping the factory keys")
@@ -748,7 +865,8 @@ def cmd_setup(args):
                 # was queued before and is gone, so the blue screen handled it.
                 log("queued earlier and confirmed on the blue screen (checked again on the EAC entry)")
             else:
-                mok.request_enroll(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), acts)
+                with track("mok"):
+                    mok.request_enroll(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"), acts)
                 st = load_state()
                 st["mok_queued"] = int(time.time())
                 save_state(st)
