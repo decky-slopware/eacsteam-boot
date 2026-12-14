@@ -7,13 +7,14 @@ import {
   PanelSection,
   PanelSectionRow,
   ProgressBar,
+  Spinner,
   TextField,
   ToggleField,
   showModal,
   staticClasses,
 } from "@decky/ui";
-import { callable, definePlugin, toaster } from "@decky/api";
-import { useEffect, useRef, useState } from "react";
+import { callable, definePlugin } from "@decky/api";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { FaCheck, FaCircle, FaExclamationTriangle, FaShieldAlt, FaTimes } from "react-icons/fa";
 
 // --- backend -------------------------------------------------------------------------------------
@@ -105,31 +106,6 @@ const STATE_COLOR: Record<Prog["state"], string> = {
   done: GOOD, failed: BAD, waiting: "#e8a33d", todo: "rgba(255,255,255,0.15)", skip: "rgba(255,255,255,0.08)",
 };
 
-function Steps({ progress, open, onToggle }: { progress: Prog[]; open: boolean; onToggle: () => void }) {
-  const shown = progress.filter((p) => p.state !== "skip");
-  const done = shown.filter((p) => p.state === "done").length;
-  return (
-    <Field label={`Setup: ${done} of ${shown.length}`} bottomSeparator="none" padding="compact"
-      onActivate={onToggle} focusable={true} highlightOnFocus={true}
-      description={
-        <div>
-          <div style={{ display: "flex", gap: "3px", margin: "4px 0" }}>
-            {shown.map((p) => <div key={p.id} style={{ flex: 1, height: "3px", borderRadius: "2px", background: STATE_COLOR[p.state] }} />)}
-          </div>
-          {open && shown.map((p) => (
-            <div key={p.id} style={{ display: "flex", gap: "6px", alignItems: "baseline", margin: "3px 0" }}>
-              <span style={{ width: "10px", color: STATE_COLOR[p.state] }}>{p.state === "done" ? "✓" : p.state === "failed" ? "!" : p.state === "waiting" ? "…" : "·"}</span>
-              <span style={{ color: p.state === "done" ? MUTED : "#dcdedf" }}>
-                {p.title}
-                {p.detail && <span style={{ ...small, display: "block" }}>{p.detail}</span>}
-              </span>
-            </div>
-          ))}
-        </div>
-      } />
-  );
-}
-
 const StatusIcon = ({ status }: { status: string }) =>
   status === "pass" ? <FaCheck color={GOOD} size={11} /> :
   status === "fail" ? <FaTimes color={BAD} size={11} /> :
@@ -138,59 +114,62 @@ const StatusIcon = ({ status }: { status: string }) =>
 // --- jobs ------------------------------------------------------------------------------------------
 
 /** Live view of a running `--apply` job. Resolves with its exit code. */
+interface JobView { lines: string[]; progress: string; code: number | null | undefined }
+
+/** Live view of a running `--apply` job. Polling runs outside the window, so closing it only
+ * hides the output; the promise still resolves (true on success) when the job ends. */
 function showJob(id: string, title: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const Job = ({ closeModal }: { closeModal?: () => void }) => {
-      const [lines, setLines] = useState<string[]>([]);
-      const [progress, setProgress] = useState("");
-      const [code, setCode] = useState<number | null | undefined>(undefined);
-      const since = useRef(0);
-      const end = useRef<HTMLDivElement>(null);
-      useEffect(() => {
-        let stop = false;
-        const tick = async () => {
-          while (!stop) {
-            const p = await poll(id, since.current);
-            since.current = p.next;
-            if (p.lines.length) setLines((l) => [...l, ...p.lines].slice(-400));
-            setProgress(p.progress);
-            if (p.done) { setCode(p.code); resolve(p.code === 0); return; }
-            await new Promise((r) => setTimeout(r, 700));
-          }
-        };
-        tick();
-        return () => { stop = true; };
-      }, []);
-      useEffect(() => end.current?.scrollIntoView({ block: "end" }), [lines.length]);
-      const running = code === undefined;
-      return (
-        <ModalRoot closeModal={closeModal} bAllowFullSize={true}>
-          <div className={staticClasses.Title} style={{ marginBottom: "6px" }}>
-            {running ? title : code === 0 ? `${title}: done` : `${title}: stopped`}
-          </div>
-          <div style={{ ...small, marginBottom: "8px" }}>
-            {running ? "You can close this; the job keeps running." : code === 0 ? "" : "Nothing after the failing step was changed."}
-          </div>
-          {running && <ProgressBar indeterminate={true} />}
-          {progress && <div style={{ ...small, ...mono, marginTop: "6px" }}>{progress}</div>}
-          <div style={{ ...mono, maxHeight: "50vh", overflowY: "auto", marginTop: "8px", background: "rgba(0,0,0,0.25)", padding: "8px", borderRadius: "4px" }}>
-            {lines.join("\n") || "starting…"}
-            <div ref={end} />
-          </div>
-        </ModalRoot>
-      );
-    };
-    showModal(<Job />);
-  });
+  const view: JobView = { lines: [], progress: "", code: undefined };
+  const listeners = new Set<(v: JobView) => void>();
+  const emit = () => listeners.forEach((f) => f({ ...view }));
+
+  const done = (async () => {
+    let since = 0;
+    for (;;) {
+      const p = await poll(id, since);
+      since = p.next;
+      if (p.lines.length) view.lines = [...view.lines, ...p.lines].slice(-400);
+      view.progress = p.progress;
+      if (p.done) { view.code = p.code; emit(); return p.code === 0; }
+      emit();
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  })();
+
+  const Job = ({ closeModal }: { closeModal?: () => void }) => {
+    const [v, setV] = useState<JobView>({ ...view });
+    const end = useRef<HTMLDivElement>(null);
+    useEffect(() => { listeners.add(setV); return () => { listeners.delete(setV); }; }, []);
+    useEffect(() => end.current?.scrollIntoView({ block: "end" }), [v.lines.length]);
+    const running = v.code === undefined;
+    return (
+      <ModalRoot closeModal={closeModal} bAllowFullSize={true}>
+        <div className={staticClasses.Title} style={{ marginBottom: "6px" }}>
+          {running ? title : v.code === 0 ? `${title}: done` : `${title}: stopped`}
+        </div>
+        <div style={{ ...small, marginBottom: "8px" }}>
+          {running ? "You can close this; it keeps running." : v.code === 0 ? "" : "Nothing after the failing step was changed."}
+        </div>
+        {running && <ProgressBar indeterminate={true} />}
+        {v.progress && <div style={{ ...small, ...mono, marginTop: "6px" }}>{v.progress}</div>}
+        <div style={{ ...mono, maxHeight: "50vh", overflowY: "auto", marginTop: "8px", background: "rgba(0,0,0,0.25)", padding: "8px", borderRadius: "4px" }}>
+          {v.lines.join("\n") || "starting…"}
+          <div ref={end} />
+        </div>
+      </ModalRoot>
+    );
+  };
+  showModal(<Job />);
+  return done;
 }
 
-function MokPassword({ onDone }: { onDone: (pw: string) => void }) {
+function MokPassword({ onDone }: { onDone: (pw: string | null) => void }) {
   const [pw, setPw] = useState("");
   const [again, setAgain] = useState("");
   const bad = pw.length > 0 && again.length > 0 && pw !== again;
   return (
     <ConfirmModal strTitle="One-time password" strOKButtonText="Continue" bOKDisabled={!pw || pw !== again}
-      onOK={() => onDone(pw)}>
+      onOK={() => onDone(pw)} onCancel={() => onDone(null)}>
       <div style={{ ...small, color: "#dcdedf", marginBottom: "8px" }}>
         After the next restart a blue key screen asks for this once. It has no on-screen keyboard, so keep a
         USB keyboard nearby and pick something short.
@@ -206,7 +185,6 @@ function MokPassword({ onDone }: { onDone: (pw: string) => void }) {
 async function runAction(action: string, title: string, opts: { arg?: string; mok?: boolean; intro?: string } = {}): Promise<boolean> {
   const busy = await currentTask();
   if (busy) { await showJob(busy.id, busy.title); return false; }
-  toaster.toast({ title: "eacsteam", body: "Working out what would change…" });
   const p = await plan(action, opts.arg ?? "");
   if (!p.ok) { showText(`${title}: can't continue`, p.output); return false; }
   const accepted = await new Promise<boolean>((resolve) =>
@@ -222,7 +200,9 @@ async function runAction(action: string, title: string, opts: { arg?: string; mo
   if (!accepted) return false;
   let password = "";
   if (opts.mok) {
-    password = await new Promise<string>((resolve) => showModal(<MokPassword onDone={resolve} />));
+    const pw = await new Promise<string | null>((resolve) => showModal(<MokPassword onDone={resolve} />));
+    if (pw === null) return false;
+    password = pw;
   }
   const s = await start(action, opts.arg ?? "", password, title);
   if (!s.ok || !s.id) { showText(`${title}: didn't start`, s.output ?? ""); return false; }
@@ -278,17 +258,43 @@ async function playFortnite() {
 
 // --- panel -----------------------------------------------------------------------------------------
 
+// One thing at a time: every control is disabled while an action runs, so a second press
+// can't open a second dialog.
+const Busy = createContext<{ busy: boolean; guard: (fn: () => Promise<unknown> | unknown) => () => void }>({
+  busy: false, guard: (fn) => () => { fn(); },
+});
+
+function Btn(props: React.ComponentProps<typeof ButtonItem>) {
+  const { busy, guard } = useContext(Busy);
+  return <ButtonItem {...props} disabled={busy || props.disabled}
+    onClick={props.onClick ? guard(props.onClick as () => unknown) : undefined} />;
+}
+
+function Pick(props: React.ComponentProps<typeof DropdownItem>) {
+  const { busy, guard } = useContext(Busy);
+  return <DropdownItem {...props} disabled={busy || props.disabled}
+    onChange={(o) => guard(() => props.onChange?.(o))()} />;
+}
+
 function Content() {
   const [st, setSt] = useState<Status | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [checks, setChecks] = useState<CheckRow[] | null>(null);
   const [showChecks, setShowChecks] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
-  const [showSteps, setShowSteps] = useState(false);
+  const [more, setMore] = useState(false);
   const [pinned, setPinned] = useState<{ id: string; title?: string }[]>([]);
   const [job, setJob] = useState<{ id: string; title: string } | null>(null);
-  const promptedUpdate = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const busyRef = useRef(false);
+  const guard = (fn: () => Promise<unknown> | unknown) => async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setNote("");
+    try { await fn(); } finally { busyRef.current = false; setBusy(false); }
+  };
 
   const refresh = async () => {
     const r = await getStatus();
@@ -301,327 +307,335 @@ function Content() {
 
   useEffect(() => {
     refresh().then((s) => {
-      if (!s) return;
-      // "Restart and play": start Fortnite once SteamOS + EAC is up
+      // "Play" from another entry: start Fortnite once SteamOS + EAC is up
       const want = Number(localStorage.getItem(LAUNCH_KEY) ?? 0);
-      if (want && s.booted === "eac" && Date.now() - want < 15 * 60 * 1000) {
+      if (s && want && s.booted === "eac" && Date.now() - want < 15 * 60 * 1000) {
         localStorage.removeItem(LAUNCH_KEY);
         playFortnite();
       }
-      if (s.boot_update_needed && !promptedUpdate.current) {
-        promptedUpdate.current = true;
-        runAction("repair", "Update the boot files", { intro: `eacsteam is now ${s.version}.` }).then(refresh);
-      }
     });
-    if (advanced) kernelsAvailable().then((a) => a.ok && a.data && setPinned(a.data.pinned));
-  }, [advanced]);
+  }, []);
+  useEffect(() => {
+    if (more) kernelsAvailable().then((a) => a.ok && a.data && setPinned(a.data.pinned));
+  }, [more]);
 
   const n = st?.next;
-  const installed = !!st && st.esp_installed && st.boot_entry.length > 0;
   const entries = st?.last_sync?.entries ?? [];
-  const passCount = checks?.filter((c) => c.status === "pass").length ?? 0;
+  const own = entries.includes("sb");
+  const steps = (st?.progress ?? []).filter((p) => p.state !== "skip");
+  const setupDone = steps.length > 0 && steps.filter((p) => p.id !== "fortnite").every((p) => p.state === "done");
+  const failing = (checks ?? []).filter((c) => c.status === "fail");
+
+  const restart = async (target: string, play = false) => {
+    if (play) localStorage.setItem(LAUNCH_KEY, String(Date.now()));
+    setNote("Restarting…");
+    const r = await bootTo(target, "reboot");
+    if (!r.ok) { localStorage.removeItem(LAUNCH_KEY); setNote(""); showText("Couldn't restart", r.output); }
+  };
+
+  const bios = async (title: string, body: React.ReactNode) => {
+    if (!(await explain(title, body, "Restart into the BIOS"))) return;
+    const r = await bootTo("eac", "bios");
+    if (!r.ok) showText("Couldn't restart into the BIOS", r.output);
+  };
+
+  const signIn = async () => {
+    if (!(await explain("Sign in to Epic", <>
+      The Epic launcher signs in through a web browser, which Game Mode doesn't have. It remembers you afterwards.
+      <ol style={ol}>
+        <li>Open Epic Games Launcher from the app menu and sign in</li>
+        <li>Install Fortnite</li>
+        <li>Return to Gaming Mode (icon on the desktop)</li>
+      </ol>
+    </>, "Switch to Desktop"))) return;
+    const r = await switchDesktop();
+    if (!r.ok) showText("Couldn't switch to Desktop", r.output);
+  };
+
+  const act = async (action: string, title: string, opts: { arg?: string; mok?: boolean } = {}) => {
+    await runAction(action, title, opts);
+    await refresh();
+  };
 
   const doNext = async () => {
     if (!st || !n) return;
     switch (n.action) {
       case "setup":
-        await runAction("setup", n.title, { mok: st.mok_enrolled === false && !st.mok_pending });
-        break;
+        return act("setup", n.title, { mok: st.mok_enrolled === false && !st.mok_pending });
       case "repair":
-        await runAction("repair", n.title);
-        break;
+        return act("repair", n.title);
       case "own-keys-clear":
-        if (await explain("Clear the factory keys", <>
-          Your current keys are already backed up. In the BIOS:
+        return bios("Clear the factory keys", <>
+          Your keys are backed up first. In the BIOS:
           <ol style={ol}>
-            <li>Advanced mode, then Security, then Secure Boot</li>
-            <li>Secure Boot Mode: Custom, Key Management: Clear Secure Boot keys</li>
-            <li>Save and exit. SteamOS starts; open this panel again</li>
+            <li>Advanced mode, Security, Secure Boot</li>
+            <li>Secure Boot Mode: Custom, then Key Management: Clear Secure Boot keys</li>
+            <li>Save and exit, then open this panel again</li>
           </ol>
-        </>, "Restart into the BIOS")) {
-          const r = await bootTo("eac", "bios");
-          if (!r.ok) showText("Can't restart into the BIOS", r.output);
-        }
-        return;
+        </>);
       case "reboot-bios":
-        if (await explain("Turn Secure Boot on", <>
+        return bios("Turn Secure Boot on", <>
           <ol style={ol}>
-            <li>Security, then Secure Boot: Enabled</li>
-            <li>Save and exit. The Ally starts SteamOS + EAC</li>
-            {st.mok_pending && <li>A blue key screen appears: Enroll MOK, Continue, Yes, type your password (USB keyboard), Reboot</li>}
+            <li>Security, Secure Boot: Enabled</li>
+            <li>Save and exit. It starts SteamOS + EAC</li>
+            {st.mok_pending && <li>On the blue key screen: Enroll MOK, Continue, Yes, your password (USB keyboard), Reboot</li>}
           </ol>
-          <div style={{ ...small, marginTop: "8px" }}>SteamOS then needs Secure Boot off, unless you use your own keys (Advanced).</div>
-        </>, "Restart into the BIOS")) {
-          const r = await bootTo("eac", "bios");
-          if (!r.ok) showText("Can't restart into the BIOS", r.output);
-        }
-        return;
+        </>);
       case "reboot-eac":
-        await restartInto("eac", n.fortnite_dir ? "Restart and play Fortnite" : "Restart into SteamOS + EAC", !!n.fortnite_dir);
-        return;
+        return restart("eac", !!n.fortnite_dir);
       case "switch-desktop":
-        if (await explain("Sign in to Epic", <>
-          The Epic launcher signs in through a web browser, which Game Mode doesn't have. It remembers you afterwards.
-          <ol style={ol}>
-            <li>Open Epic Games Launcher from the app menu and sign in</li>
-            <li>Install Fortnite</li>
-            <li>Return to Gaming Mode (desktop icon)</li>
-          </ol>
-        </>, "Switch to Desktop")) {
-          const r = await switchDesktop();
-          if (!r.ok) showText("Couldn't switch", r.output);
-        }
-        return;
+        return signIn();
       case "check":
         setShowChecks(true);
         return;
       case "play":
-        await playFortnite();
-        return;
+        return playFortnite();
     }
-    refresh();
   };
 
-  const restartInto = async (target: string, _title: string, andPlay = false) => {
-    if (andPlay) localStorage.setItem(LAUNCH_KEY, String(Date.now()));
-    toaster.toast({ title: "eacsteam", body: "Restarting…" });
-    const r = await bootTo(target, "reboot");
-    if (!r.ok) { localStorage.removeItem(LAUNCH_KEY); showText("Can't restart there", r.output); }
-  };
-
-  const advancedAction = async (action: string, title: string, arg = "") => {
-    await runAction(action, title, { arg });
-    refresh();
+  const nextLabel: Record<Action, string> = {
+    setup: n?.title ?? "Continue", repair: "Update boot files", "own-keys-clear": "Restart into the BIOS",
+    "reboot-bios": "Restart into the BIOS", "reboot-eac": "Restart into SteamOS + EAC",
+    "switch-desktop": "Switch to Desktop", check: "Show what fails", play: "Play Fortnite", unsupported: "",
   };
 
   if (loading) return <PanelSection><PanelSectionRow><div style={small}>Loading…</div></PanelSectionRow></PanelSection>;
 
+  const running = { eac: "SteamOS + EAC", sb: "SteamOS (Secure Boot)" }[st?.booted ?? ""] ?? "SteamOS";
+  const others = [
+    { id: "eac", label: "SteamOS + EAC" },
+    ...(own ? [{ id: "sb", label: "SteamOS (Secure Boot)" }] : []),
+    { id: "stock", label: "SteamOS" },
+  ].filter((e) => e.id !== (st?.booted ?? "stock"));
+
   return (
-    <>
-      {err && (
+    <Busy.Provider value={{ busy, guard }}>
+      {(busy || note || err || job) && (
         <PanelSection>
-          <PanelSectionRow><Field label="eacsteam isn't answering" description={err} /></PanelSectionRow>
+          {(busy || note) && (
+            <PanelSectionRow>
+              <div style={{ ...small, display: "flex", alignItems: "center", gap: "8px", minHeight: "20px" }}>
+                {busy && <Spinner style={{ width: "14px", height: "14px" }} />}
+                {busy ? "Working…" : note}
+              </div>
+            </PanelSectionRow>
+          )}
+          {err && <PanelSectionRow><Field label="eacsteam isn't answering" description={err} /></PanelSectionRow>}
+          {job && (
+            <PanelSectionRow>
+              <Btn layout="below" onClick={async () => { await showJob(job.id, job.title); await refresh(); }}>
+                {job.title}: running, show
+              </Btn>
+            </PanelSectionRow>
+          )}
         </PanelSection>
       )}
 
-      {job && (
+      {st && n && n.action === "unsupported" && (
         <PanelSection>
+          <PanelSectionRow><Field label={n.title} description={n.detail} /></PanelSectionRow>
+        </PanelSection>
+      )}
+
+      {st && n && n.action !== "unsupported" && !setupDone && (
+        <PanelSection title="Setup">
+          {steps.map((p) => (
+            <PanelSectionRow key={p.id}>
+              <div style={{ display: "flex", gap: "8px", alignItems: "baseline", padding: "2px 0" }}>
+                <span style={{ width: "12px", color: STATE_COLOR[p.state], fontWeight: 700 }}>
+                  {p.state === "done" ? "✓" : p.state === "failed" ? "!" : p.state === "waiting" ? "…" : "○"}
+                </span>
+                <span style={{ fontSize: "13px", color: p.state === "done" ? MUTED : "#dcdedf" }}>
+                  {p.title}
+                  {p.state !== "done" && p.detail && <span style={{ ...small, display: "block" }}>{p.detail}</span>}
+                </span>
+              </div>
+            </PanelSectionRow>
+          ))}
+          {st.setup_failed && (
+            <PanelSectionRow><div style={{ ...small, color: BAD }}>Last run stopped: {st.setup_failed.error}</div></PanelSectionRow>
+          )}
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={async () => { await showJob(job.id, job.title); refresh(); }}>
-              {job.title}: running…
-            </ButtonItem>
+            <Btn layout="below" description={n.action === "setup" ? n.detail : undefined} onClick={doNext}>{nextLabel[n.action]}</Btn>
           </PanelSectionRow>
         </PanelSection>
       )}
 
-      {st && n && (
+      {st && n && setupDone && (
         <PanelSection>
-          {n.action !== "unsupported" && st.progress?.length > 0 && (
-            <PanelSectionRow><Steps progress={st.progress} open={showSteps} onToggle={() => setShowSteps(!showSteps)} /></PanelSectionRow>
-          )}
           <PanelSectionRow>
-            <div style={{ fontSize: "15px", fontWeight: 600, marginBottom: "2px" }}>
-              {n.action === "play" ? "Ready to play" : n.title}
-            </div>
-            <div style={small}>{n.detail}</div>
-            {st.setup_failed && (
-              <div style={{ ...small, color: BAD, marginTop: "4px" }}>Last run stopped: {st.setup_failed.error}</div>
-            )}
-          </PanelSectionRow>
-          {n.action !== "unsupported" && (
-            <PanelSectionRow>
-              <ButtonItem layout="below" onClick={doNext}>
-                {{
-                  setup: n.title, repair: "Update boot files", "own-keys-clear": "Restart into the BIOS",
-                  "reboot-bios": "Restart into the BIOS", "reboot-eac": n.fortnite_dir ? "Restart and play" : "Restart into SteamOS + EAC",
-                  "switch-desktop": "Switch to Desktop", check: "Show what fails", play: "Play Fortnite", unsupported: "",
-                }[n.action]}
-              </ButtonItem>
-            </PanelSectionRow>
-          )}
-          {n.action === "switch-desktop" && (
-            <PanelSectionRow>
-              <ButtonItem layout="below" onClick={playFortnite}>Already installed? Play</ButtonItem>
-            </PanelSectionRow>
-          )}
-        </PanelSection>
-      )}
-
-      {installed && (() => {
-        const own = entries.includes("sb");
-        const sbOn = !!st?.secure_boot;
-        return (
-          <PanelSection title="Boot">
-            <PanelSectionRow>
-              <DropdownItem label="Starts by default"
-                rgOptions={[
-                  { data: "eac", label: "SteamOS + EAC" },
-                  ...(own ? [{ data: "sb", label: "SteamOS (Secure Boot)" }] : []),
-                  { data: "stock", label: "SteamOS" },
-                  ...(st?.firmware_default === "other" ? [{ data: "other", label: "Something else" }] : []),
-                ]}
-                description={st?.firmware_default === "stock" && sbOn ? "SteamOS needs Secure Boot off" : undefined}
-                selectedOption={st?.firmware_default ?? "stock"}
-                onChange={async (o) => {
-                  if (o.data === "other" || o.data === st?.firmware_default) return;
-                  const r = await setDefault(o.data);
-                  if (r.ok) toaster.toast({ title: "eacsteam", body: `${o.label} now starts by default` });
-                  else showText("Couldn't change the default", r.output);
-                  refresh();
-                }} />
-            </PanelSectionRow>
-            <PanelSectionRow>
-              <ButtonItem layout="below" disabled={st?.booted === "eac"} onClick={() => restartInto("eac", "Restart into SteamOS + EAC")}>
-                Restart into SteamOS + EAC
-              </ButtonItem>
-            </PanelSectionRow>
-            {own && (
-              <PanelSectionRow>
-                <ButtonItem layout="below" disabled={st?.booted === "sb"} onClick={() => restartInto("sb", "Restart into SteamOS (Secure Boot)")}>
-                  Restart into SteamOS (Secure Boot)
-                </ButtonItem>
-              </PanelSectionRow>
-            )}
-            <PanelSectionRow>
-              {sbOn && !own ? (
-                <ButtonItem layout="below" description="Needs Secure Boot off; opens the BIOS"
-                  onClick={async () => { const r = await bootTo("eac", "bios"); if (!r.ok) showText("Can't restart", r.output); }}>
-                  Restart into SteamOS
-                </ButtonItem>
-              ) : (
-                <ButtonItem layout="below" disabled={sbOn || st?.booted === null} description={sbOn ? "Needs Secure Boot off" : undefined}
-                  onClick={() => restartInto("stock", "Restart into SteamOS")}>
-                  Restart into SteamOS
-                </ButtonItem>
-              )}
-            </PanelSectionRow>
-          </PanelSection>
-        );
-      })()}
-
-      {installed && (
-        <PanelSection title="Anti-cheat checks">
-          <PanelSectionRow>
-            <Field label={checks ? `${passCount} of ${checks.length} pass` : "Not checked on this boot"}
-              description={st?.booted === "eac" ? "Epic's published requirements, on this boot" : "Only meaningful on SteamOS + EAC"}
-              onActivate={() => setShowChecks(!showChecks)} highlightOnFocus={true} focusable={true} />
+            <Field label={running} focusable={st.booted === "eac" && !!checks} highlightOnFocus={true}
+              onActivate={() => setShowChecks(!showChecks)}
+              description={st.booted !== "eac" ? "Anti-cheat games need SteamOS + EAC"
+                : !checks ? "Not checked yet"
+                : failing.length ? `${failing.length} anti-cheat check${failing.length > 1 ? "s" : ""} fail` : "Anti-cheat ready"} />
           </PanelSectionRow>
           {showChecks && checks?.map((c) => (
             <PanelSectionRow key={c.requirement}>
               <Field icon={<StatusIcon status={c.status} />} label={c.requirement} description={c.detail} bottomSeparator="none" />
             </PanelSectionRow>
           ))}
+          {showChecks && (
+            <PanelSectionRow>
+              <Btn layout="below" onClick={async () => {
+                const r = await runCheck();
+                if (r.data) setChecks(r.data); else showText("Couldn't run the checks", r.error.join(" "));
+              }}>Check again</Btn>
+            </PanelSectionRow>
+          )}
+          {st.boot_update_needed && (
+            <PanelSectionRow><Btn layout="below" onClick={() => act("repair", "Update the boot files")}>Update boot files</Btn></PanelSectionRow>
+          )}
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={async () => {
-              const r = await runCheck();
-              if (r.data) { setChecks(r.data); setShowChecks(true); } else showText("Check failed", r.error.join(" "));
-            }}>Check again</ButtonItem>
+            {!n.fortnite_dir ? (
+              <Btn layout="below" onClick={signIn}>Sign in to Epic and install Fortnite</Btn>
+            ) : st.booted === "eac" ? (
+              <Btn layout="below" onClick={playFortnite}>Play Fortnite</Btn>
+            ) : (
+              <Btn layout="below" description="Restarts into SteamOS + EAC first" onClick={() => restart("eac", true)}>Play Fortnite</Btn>
+            )}
+          </PanelSectionRow>
+        </PanelSection>
+      )}
+
+      {st && setupDone && (
+        <PanelSection title="Restart into">
+          {others.map((e) => (
+            <PanelSectionRow key={e.id}>
+              {e.id === "stock" && st.secure_boot ? (
+                <Btn layout="below" description="Needs Secure Boot off; opens the BIOS" onClick={() => bios("SteamOS needs Secure Boot off",
+                  <ol style={ol}><li>Security, Secure Boot: Disabled</li><li>Save and exit</li></ol>)}>{e.label}</Btn>
+              ) : (
+                <Btn layout="below" onClick={() => restart(e.id)}>{e.label}</Btn>
+              )}
+            </PanelSectionRow>
+          ))}
+          <PanelSectionRow>
+            <Pick label="Starts by default"
+              rgOptions={[
+                { data: "eac", label: "SteamOS + EAC" },
+                ...(own ? [{ data: "sb", label: "SteamOS (Secure Boot)" }] : []),
+                { data: "stock", label: "SteamOS" },
+                ...(st.firmware_default === "other" ? [{ data: "other", label: "Something else" }] : []),
+              ]}
+              selectedOption={st.firmware_default ?? "stock"}
+              onChange={async (o) => {
+                if (o.data === "other" || o.data === st.firmware_default) return;
+                const r = await setDefault(o.data);
+                if (r.ok) setNote(`${o.label} now starts by default`);
+                else showText("Couldn't change the default", r.output);
+                await refresh();
+              }} />
           </PanelSectionRow>
         </PanelSection>
       )}
 
       {st && !st.steam_deck && (
-        <PanelSection title="Advanced">
+        <PanelSection>
           <PanelSectionRow>
-            <ToggleField label="Show advanced options" checked={advanced} onChange={setAdvanced} />
+            <ToggleField label="More" checked={more} onChange={setMore} />
           </PanelSectionRow>
-          {advanced && installed && (
-            <>
-              {st.kernels.length > 0 && (
-                <PanelSectionRow>
-                  <DropdownItem label="EAC kernel" rgOptions={st.kernels.map((k) => ({ data: k.id, label: k.title }))}
-                    selectedOption={st.active_kernel}
-                    onChange={(o) => o.data !== st.active_kernel && advancedAction("kernel-select", `Switch to ${o.label}`, o.data)} />
-                </PanelSectionRow>
-              )}
-              {pinned.filter((p) => !st.kernels.some((k) => k.id === p.id)).map((p) => (
-                <PanelSectionRow key={p.id}>
-                  <ButtonItem layout="below" onClick={() => advancedAction("kernel-add", `Add ${p.title ?? p.id}`, p.id)}>
-                    Add kernel: {p.title ?? p.id}
-                  </ButtonItem>
-                </PanelSectionRow>
-              ))}
-              {st.kernels.filter((k) => k.id !== st.active_kernel).map((k) => (
-                <PanelSectionRow key={k.id}>
-                  <ButtonItem layout="below" onClick={() => advancedAction("kernel-remove", `Remove ${k.title}`, k.id)}>
-                    Remove kernel: {k.title}
-                  </ButtonItem>
-                </PanelSectionRow>
-              ))}
-              {n?.key_mode === "factory" && (
-                <PanelSectionRow>
-                  <ButtonItem layout="below"
-                    description="Adds SteamOS (Secure Boot), so switching never needs the BIOS. Needs one key reset in the BIOS."
-                    onClick={async () => {
-                      if (await runAction("own-keys", "Use your own Secure Boot keys")) await runAction("setup", "Set up your own keys");
-                      refresh();
-                    }}>Use my own Secure Boot keys</ButtonItem>
-                </PanelSectionRow>
-              )}
+        </PanelSection>
+      )}
+
+      {more && st && setupDone && (
+        <>
+          <PanelSection title="Kernel">
+            <PanelSectionRow>
+              <Pick label="SteamOS + EAC kernel"
+                rgOptions={[
+                  ...st.kernels.map((k) => ({ data: `use:${k.id}`, label: k.title })),
+                  ...pinned.filter((p) => !st.kernels.some((k) => k.id === p.id))
+                    .map((p) => ({ data: `add:${p.id}`, label: `Download ${p.title ?? p.id}` })),
+                ]}
+                selectedOption={`use:${st.active_kernel}`}
+                onChange={async (o) => {
+                  const [op, id] = String(o.data).split(/:(.*)/);
+                  if (op === "use" && id !== st.active_kernel) await act("kernel-select", `Use ${String(o.label)}`, { arg: id });
+                  if (op === "add") await act("kernel-add", String(o.label), { arg: id });
+                }} />
+            </PanelSectionRow>
+            {st.kernels.length > 1 && (
               <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => advancedAction("sb-backup", "Back up the Secure Boot keys")}>Back up Secure Boot keys</ButtonItem>
+                <Pick label="Remove a kernel"
+                  rgOptions={[{ data: "", label: "—" }, ...st.kernels.filter((k) => k.id !== st.active_kernel)
+                    .map((k) => ({ data: k.id, label: k.title }))]}
+                  selectedOption=""
+                  onChange={async (o) => { if (o.data) await act("kernel-remove", `Remove ${o.label}`, { arg: String(o.data) }); }} />
               </PanelSectionRow>
+            )}
+          </PanelSection>
+
+          <PanelSection title="Secure Boot keys">
+            <PanelSectionRow>
+              <Field label={n?.key_mode === "owner" ? "Your own keys" : "Factory keys"}
+                description={n?.key_mode === "owner" ? "SteamOS (Secure Boot) is available"
+                  : "SteamOS needs Secure Boot off. Your own keys add SteamOS (Secure Boot)."} />
+            </PanelSectionRow>
+            {n?.key_mode === "factory" && (
               <PanelSectionRow>
-                <ButtonItem layout="below" onClick={async () => {
-                  const e = await epicStatus();
-                  if (!e.ok || !e.data?.installed) { showText("Launcher not installed", e.error.join(" ")); return; }
-                  await ensureShortcuts(e.data.shortcuts);
-                  toaster.toast({ title: "eacsteam", body: "Epic Games Launcher and Fortnite are in your library" });
-                }}>Add launcher and Fortnite to Steam</ButtonItem>
+                <Btn layout="below" description="One key reset in the BIOS"
+                  onClick={async () => { if (await runAction("own-keys", "Use your own keys")) await act("setup", "Set up your own keys"); }}>
+                  Use my own keys
+                </Btn>
               </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => advancedAction("epic-update", "Re-download the Epic launcher")}>Re-download Epic launcher</ButtonItem>
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => advancedAction(n?.eac_ready ? "eac-uninstall" : "eac-install",
-                  n?.eac_ready ? "Remove Easy Anti-Cheat's service" : "Install Easy Anti-Cheat's service")}>
-                  {n?.eac_ready ? "Remove Easy Anti-Cheat service" : "Install Easy Anti-Cheat service"}
-                </ButtonItem>
-              </PanelSectionRow>
-              {st.mok_pending && (
-                <PanelSectionRow>
-                  <ButtonItem layout="below" onClick={() => advancedAction("mok-cancel", "Cancel the key request")}>Cancel key request</ButtonItem>
-                </PanelSectionRow>
-              )}
-              <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => advancedAction("repair", "Repair")}>Repair</ButtonItem>
-              </PanelSectionRow>
-            </>
-          )}
-          {advanced && (
-            <>
-              <PanelSectionRow>
-                <ButtonItem layout="below" onClick={async () => {
-                  const c = await updateCheck("stable");
-                  if (!c.ok || !c.data) { showText("Update check failed", c.error.join(" ")); return; }
-                  if (!c.data.update_available) { toaster.toast({ title: "eacsteam", body: `Up to date (${c.data.installed})` }); return; }
-                  await runAction("self-update", `Update to ${c.data.version}`, { intro: "The boot files are refreshed right after." });
-                  refresh();
-                }}>Check for updates</ButtonItem>
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => advancedAction("self-rollback", "Go back to the previous version")}>Undo last update</ButtonItem>
-              </PanelSectionRow>
-              {installed && (
-                <PanelSectionRow>
-                  <ButtonItem layout="below" onClick={() => advancedAction("uninstall", "Remove eacsteam's boot entry")}>Remove boot entry</ButtonItem>
-                </PanelSectionRow>
-              )}
-              <PanelSectionRow>
-                <ButtonItem layout="below" description="Boot entry, kernels and eacsteam's own code. Keys, Epic and Fortnite stay."
-                  onClick={() => advancedAction("uninstall-purge", "Remove everything eacsteam installed")}>Remove everything</ButtonItem>
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <div style={{ ...small, fontSize: "11px" }}>
-                  eacsteam {st.version}
-                  {st.esp_free_mib !== null ? ` · ${st.esp_free_mib} MiB free on the EFI partition` : ""}
-                </div>
-              </PanelSectionRow>
-            </>
+            )}
+            <PanelSectionRow>
+              <Btn layout="below" onClick={() => act("sb-backup", "Back up the Secure Boot keys")}>Back up keys</Btn>
+            </PanelSectionRow>
+          </PanelSection>
+
+          <PanelSection title="Epic and anti-cheat">
+            <PanelSectionRow>
+              <Btn layout="below" onClick={async () => {
+                const e = await epicStatus();
+                if (!e.ok || !e.data?.installed) { showText("The launcher isn't installed", e.error.join(" ")); return; }
+                await ensureShortcuts(e.data.shortcuts);
+                setNote("Launcher and Fortnite are in your library");
+              }}>Add launcher and Fortnite to Steam</Btn>
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <Btn layout="below" onClick={() => act("epic-update", "Download the Epic launcher again")}>Download launcher again</Btn>
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <Btn layout="below" onClick={() => act(n?.eac_ready ? "eac-uninstall" : "eac-install",
+                n?.eac_ready ? "Remove the anti-cheat service" : "Install the anti-cheat service")}>
+                {n?.eac_ready ? "Remove anti-cheat service" : "Install anti-cheat service"}
+              </Btn>
+            </PanelSectionRow>
+          </PanelSection>
+        </>
+      )}
+
+      {more && st && (
+        <PanelSection title={`eacsteam ${st.version}`}>
+          <PanelSectionRow>
+            <Btn layout="below" onClick={async () => {
+              const c = await updateCheck("stable");
+              if (!c.ok || !c.data) { showText("Couldn't check for updates", c.error.join(" ")); return; }
+              if (!c.data.update_available) { setNote(`Up to date (${c.data.installed})`); return; }
+              await act("self-update", `Update to ${c.data.version}`);
+            }}>Check for updates</Btn>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Btn layout="below" onClick={() => act("self-rollback", "Go back to the previous version")}>Undo last update</Btn>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Btn layout="below" onClick={() => act("repair", "Repair")}>Repair</Btn>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Pick label="Uninstall"
+              rgOptions={[{ data: "", label: "—" }, { data: "uninstall", label: "Boot entry only" },
+                { data: "uninstall-purge", label: "Everything" }]}
+              selectedOption=""
+              onChange={async (o) => { if (o.data) await act(String(o.data), o.data === "uninstall" ? "Remove the boot entry" : "Remove everything eacsteam installed"); }} />
+          </PanelSectionRow>
+          {st.esp_free_mib !== null && (
+            <PanelSectionRow><div style={{ ...small, fontSize: "11px" }}>{st.esp_free_mib} MiB free on the EFI partition</div></PanelSectionRow>
           )}
         </PanelSection>
       )}
-    </>
+    </Busy.Provider>
   );
 }
 
