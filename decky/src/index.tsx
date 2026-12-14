@@ -15,6 +15,7 @@ import {
 } from "@decky/ui";
 import { callable, definePlugin } from "@decky/api";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { LABEL, panelView, type CheckRow, type Prog, type Status } from "./view";
 import { FaCheck, FaCircle, FaExclamationTriangle, FaShieldAlt, FaTimes } from "react-icons/fa";
 
 // --- backend -------------------------------------------------------------------------------------
@@ -22,44 +23,6 @@ import { FaCheck, FaCircle, FaExclamationTriangle, FaShieldAlt, FaTimes } from "
 type JsonResult<T> = { ok: boolean; data: T | null; error: string[] };
 type TextResult = { ok: boolean; output: string };
 
-type StepId = "install" | "key" | "secure-boot" | "eac" | "epic" | "play";
-type Action = "setup" | "repair" | "own-keys-clear" | "reboot-bios" | "reboot-eac" | "switch-desktop" | "check" |
-  "play" | "unsupported";
-
-interface Next {
-  step: StepId;
-  action: Action;
-  title: string;
-  detail: string;
-  steps: Record<string, boolean>;
-  key_mode: "factory" | "owner" | null;
-  fortnite_dir: string | null;
-  epic_installed: boolean;
-  eac_ready: boolean;
-  failed_checks: string[];
-}
-interface CheckRow { requirement: string; status: string; detail: string }
-interface Status {
-  version: string;
-  booted: string | null;
-  secure_boot: boolean | null;
-  setup_mode: boolean | null;
-  esp_installed: boolean;
-  boot_entry: { num: string }[];
-  kernels: { id: string; kver: string; trust: string; title: string }[];
-  active_kernel: string | null;
-  last_sync: { ok: boolean | null; message?: string; slot?: string; entries?: string[] } | null;
-  mok_pending: boolean;
-  mok_enrolled: boolean | null;
-  last_check: { time: number; results: CheckRow[] } | null;
-  steam_deck: string | null;
-  boot_update_needed: boolean;
-  firmware_default: "eac" | "sb" | "stock" | "other" | null;
-  progress: { id: string; title: string; state: "done" | "todo" | "waiting" | "failed" | "skip"; detail: string }[];
-  setup_failed: { step: string; error: string } | null;
-  esp_free_mib: number | null;
-  next: Next;
-}
 interface EpicStatus {
   installed: boolean;
   shortcuts: { name: string; exe: string; start_dir: string; launch_options: string }[];
@@ -101,7 +64,6 @@ function showText(title: string, text: string) {
   showModal(<ConfirmModal strTitle={title} strOKButtonText="Close" bAlertDialog={true}><Log text={text} /></ConfirmModal>);
 }
 
-type Prog = Status["progress"][number];
 const STATE_COLOR: Record<Prog["state"], string> = {
   done: GOOD, failed: BAD, waiting: "#e8a33d", todo: "rgba(255,255,255,0.15)", skip: "rgba(255,255,255,0.08)",
 };
@@ -320,12 +282,7 @@ function Content() {
   }, [more]);
 
   const n = st?.next;
-  const entries = st?.last_sync?.entries ?? [];
-  const own = entries.includes("sb");
-  const steps = (st?.progress ?? []).filter((p) => p.state !== "skip");
-  const setupDone = steps.length > 0 && steps.filter((p) => p.id !== "fortnite").every((p) => p.state === "done");
-  const installed = !!st && st.esp_installed && st.boot_entry.length > 0;
-  const failing = (checks ?? []).filter((c) => c.status === "fail");
+  const v = panelView(st ? { ...st, last_check: checks ? { time: 0, results: checks } : st.last_check } : null);
 
   const restart = async (target: string, play = false) => {
     if (play) localStorage.setItem(LAUNCH_KEY, String(Date.now()));
@@ -394,20 +351,7 @@ function Content() {
     }
   };
 
-  const nextLabel: Record<Action, string> = {
-    setup: n?.title ?? "Continue", repair: "Update boot files", "own-keys-clear": "Restart into the BIOS",
-    "reboot-bios": "Restart into the BIOS", "reboot-eac": "Restart into SteamOS + EAC",
-    "switch-desktop": "Switch to Desktop", check: "Show what fails", play: "Play Fortnite", unsupported: "",
-  };
-
   if (loading) return <PanelSection><PanelSectionRow><div style={small}>Loading…</div></PanelSectionRow></PanelSection>;
-
-  const running = { eac: "SteamOS + EAC", sb: "SteamOS (Secure Boot)" }[st?.booted ?? ""] ?? "SteamOS";
-  const others = [
-    { id: "eac", label: "SteamOS + EAC" },
-    ...(own ? [{ id: "sb", label: "SteamOS (Secure Boot)" }] : []),
-    { id: "stock", label: "SteamOS" },
-  ].filter((e) => e.id !== (st?.booted ?? "stock"));
 
   return (
     <Busy.Provider value={{ busy, guard }}>
@@ -432,15 +376,15 @@ function Content() {
         </PanelSection>
       )}
 
-      {st && n && n.action === "unsupported" && (
+      {v.mode === "unsupported" && st && (
         <PanelSection>
-          <PanelSectionRow><Field label={n.title} description={n.detail} /></PanelSectionRow>
+          <PanelSectionRow><Field label={st.next.title} description={v.summary} /></PanelSectionRow>
         </PanelSection>
       )}
 
-      {st && n && n.action !== "unsupported" && !setupDone && (
+      {v.mode === "setup" && v.next && (
         <PanelSection title="Setup">
-          {steps.map((p) => (
+          {v.steps.map((p) => (
             <PanelSectionRow key={p.id}>
               <div style={{ display: "flex", gap: "8px", alignItems: "baseline", padding: "2px 0" }}>
                 <span style={{ width: "12px", color: STATE_COLOR[p.state], fontWeight: 700 }}>
@@ -453,23 +397,20 @@ function Content() {
               </div>
             </PanelSectionRow>
           ))}
-          {st.setup_failed && (
-            <PanelSectionRow><div style={{ ...small, color: BAD }}>Last run stopped: {st.setup_failed.error}</div></PanelSectionRow>
+          {v.failedRun && (
+            <PanelSectionRow><div style={{ ...small, color: BAD }}>Last run stopped: {v.failedRun}</div></PanelSectionRow>
           )}
           <PanelSectionRow>
-            <Btn layout="below" description={n.action === "setup" ? n.detail : undefined} onClick={doNext}>{nextLabel[n.action]}</Btn>
+            <Btn layout="below" description={v.next.action === "setup" ? v.next.detail : undefined} onClick={doNext}>{v.next.label}</Btn>
           </PanelSectionRow>
         </PanelSection>
       )}
 
-      {st && n && setupDone && (
+      {v.mode === "ready" && st && (
         <PanelSection>
           <PanelSectionRow>
-            <Field label={running} focusable={st.booted === "eac" && !!checks} highlightOnFocus={true}
-              onActivate={() => setShowChecks(!showChecks)}
-              description={st.booted !== "eac" ? "Anti-cheat games need SteamOS + EAC"
-                : !checks ? "Not checked yet"
-                : failing.length ? `${failing.length} anti-cheat check${failing.length > 1 ? "s" : ""} fail` : "Anti-cheat ready"} />
+            <Field label={LABEL[v.running]} focusable={v.running === "eac" && !!checks} highlightOnFocus={true}
+              onActivate={() => setShowChecks(!showChecks)} description={v.summary} />
           </PanelSectionRow>
           {showChecks && checks?.map((c) => (
             <PanelSectionRow key={c.requirement}>
@@ -484,13 +425,13 @@ function Content() {
               }}>Check again</Btn>
             </PanelSectionRow>
           )}
-          {st.boot_update_needed && (
+          {v.bootUpdate && (
             <PanelSectionRow><Btn layout="below" onClick={() => act("repair", "Update the boot files")}>Update boot files</Btn></PanelSectionRow>
           )}
           <PanelSectionRow>
-            {!n.fortnite_dir ? (
+            {v.play === "sign-in" ? (
               <Btn layout="below" onClick={signIn}>Sign in to Epic and install Fortnite</Btn>
-            ) : st.booted === "eac" ? (
+            ) : v.play === "play" ? (
               <Btn layout="below" onClick={playFortnite}>Play Fortnite</Btn>
             ) : (
               <Btn layout="below" description="Restarts into SteamOS + EAC first" onClick={() => restart("eac", true)}>Play Fortnite</Btn>
@@ -499,11 +440,11 @@ function Content() {
         </PanelSection>
       )}
 
-      {st && installed && (
+      {v.restart.length > 0 && st && (
         <PanelSection title="Restart into">
-          {others.map((e) => (
+          {v.restart.map((e) => (
             <PanelSectionRow key={e.id}>
-              {e.id === "stock" && st.secure_boot ? (
+              {e.viaBios ? (
                 <Btn layout="below" description="Needs Secure Boot off; opens the BIOS" onClick={() => bios("SteamOS needs Secure Boot off",
                   <ol style={ol}><li>Security, Secure Boot: Disabled</li><li>Save and exit</li></ol>)}>{e.label}</Btn>
               ) : (
@@ -513,13 +454,8 @@ function Content() {
           ))}
           <PanelSectionRow>
             <Pick label="Starts by default"
-              rgOptions={[
-                { data: "eac", label: "SteamOS + EAC" },
-                ...(own ? [{ data: "sb", label: "SteamOS (Secure Boot)" }] : []),
-                { data: "stock", label: "SteamOS" },
-                ...(st.firmware_default === "other" ? [{ data: "other", label: "Something else" }] : []),
-              ]}
-              selectedOption={st.firmware_default ?? "stock"}
+              rgOptions={v.defaults.map((d) => ({ data: d.id, label: d.label }))}
+              selectedOption={v.defaultSelected}
               onChange={async (o) => {
                 if (o.data === "other" || o.data === st.firmware_default) return;
                 const r = await setDefault(o.data);
@@ -531,7 +467,7 @@ function Content() {
         </PanelSection>
       )}
 
-      {st && !st.steam_deck && (
+      {v.showMore && st && (
         <PanelSection>
           <PanelSectionRow>
             <ToggleField label="More" checked={more} onChange={setMore} />
@@ -539,7 +475,7 @@ function Content() {
         </PanelSection>
       )}
 
-      {more && st && setupDone && (
+      {more && st && v.mode === "ready" && (
         <>
           <PanelSection title="Kernel">
             <PanelSectionRow>

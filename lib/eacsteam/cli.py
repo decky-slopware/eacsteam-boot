@@ -60,6 +60,7 @@ def gather_status():
         "setup_failed": st.get("setup_failed"),
         "last_check": st.get("last_check"),
         "steam_deck": steam_deck(),
+        "menu_entries": _safe(sync.menu_entries) or [],
         "boot_files_version": st.get("boot_files_version"),
         "firmware_default": _safe(lambda: {"eacsteam": cfg["DEFAULT_ENTRY"]}.get(install.firmware_default(),
                                                                                  install.firmware_default()))

@@ -44,5 +44,8 @@ Keep personal details (names, real partition UUIDs, serials) out of the repo.
 
 ## Testing
 `python3 -m unittest discover -s tests` · `python3 tests/vm/run.py --seed <dir with cached pkgs>`
-(needs virt-fw-vars: `pip install virt-firmware`). Decky: `cd decky && pnpm i && npx tsc --noEmit && pnpm build`.
+(needs virt-fw-vars: `pip install virt-firmware`). Decky: `cd decky && pnpm i && npx tsc --noEmit && pnpm test && pnpm build`.
+The panel's show/hide decisions live in `decky/src/view.ts` (pure) and are tested in
+`decky/tests/view.test.ts` against real status snapshots (`tests/fixtures/status-*.json`).
+Add a case there for every panel bug before fixing it.
 Maintainer offered SSH to a machine with KVM for VM tests — ask them when TCG is too slow.

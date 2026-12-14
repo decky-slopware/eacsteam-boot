@@ -1,0 +1,194 @@
+{
+ "active_kernel": "bazzite-7.2.9-ogc3.1.fc44",
+ "boot_entry": [
+  {
+   "in_order": true,
+   "num": "0001",
+   "position": 0
+  }
+ ],
+ "boot_files_version": "0.2.3",
+ "boot_update_needed": false,
+ "booted": "sb",
+ "esp": "/esp",
+ "esp_free_mib": 210,
+ "esp_installed": true,
+ "esp_used_by_eacsteam_mib": 42,
+ "etc_problems": [],
+ "firmware_default": "sb",
+ "kernels": [
+  {
+   "id": "bazzite-7.2.9-ogc3.1.fc44",
+   "kver": "7.2.9-ogc3.1.fc44.x86_64",
+   "title": "Bazzite 7.2.9 (ogc3.1)",
+   "trust": "mok"
+  }
+ ],
+ "last_check": {
+  "results": [
+   {
+    "detail": "Boot0001 'SteamOS EAC' -> \\EFI\\eacsteam\\shimx64.efi; loader GRUB 2.12",
+    "id": "boot-path",
+    "requirement": "Separate compliant boot entry (eacsteam EAC)",
+    "status": "pass"
+   },
+   {
+    "detail": "enabled, user mode, shim validating",
+    "id": "secure-boot",
+    "requirement": "UEFI Secure Boot",
+    "status": "pass"
+   },
+   {
+    "detail": "TPM version 2",
+    "id": "tpm",
+    "requirement": "TPM 2.0",
+    "status": "pass"
+   },
+   {
+    "detail": "PCR 4: \\EFI\\eacsteam\\shimx64.efi -> \\EFI\\eacsteam\\grubx64.efi -> <kernel>; kernel (PCR 9) and command line (PCR 8) measured",
+    "id": "measured-chain",
+    "requirement": "Measured boot: boot chain",
+    "status": "pass"
+   },
+   {
+    "detail": "approved by db: Microsoft Corporation UEFI CA 2011",
+    "id": "measured-authority",
+    "requirement": "Measured boot: firmware verified shim",
+    "status": "pass"
+   },
+   {
+    "detail": "not reported as disabled",
+    "id": "dma-protection",
+    "requirement": "IOMMU: pre-boot DMA protection",
+    "status": "pass"
+   },
+   {
+    "detail": "7.2.9-ogc3.1.fc44.x86_64 (Bazzite 7.2.9 (ogc3.1)), no unsigned modules; signed under 'Universal Blue'",
+    "id": "signed-kernel",
+    "requirement": "Signed kernel and modules (well-known keys)",
+    "status": "pass"
+   },
+   {
+    "detail": "lockdown: integrity; lockdown=integrity on the command line: yes",
+    "id": "lockdown",
+    "requirement": "Kernel lockdown (integrity, explicit)",
+    "status": "pass"
+   },
+   {
+    "detail": "kexec_load_disabled = 1; set on the kernel command line: yes",
+    "id": "kexec",
+    "requirement": "kexec disabled at boot",
+    "status": "pass"
+   },
+   {
+    "detail": "active LSMs: lockdown,capability,landlock,yama,bpf,ima,evm",
+    "id": "bpf-lsm",
+    "requirement": "BPF LSM loaded and active",
+    "status": "pass"
+   },
+   {
+    "detail": "1 of 28 groups in passthrough: group 16: 0000:64:00.0 (chassis type 30, counted as handheld)",
+    "id": "iommu",
+    "requirement": "IOMMU on, passthrough off (non-handheld)",
+    "status": "pass"
+   },
+   {
+    "detail": "verified: fedoraca, ublue kernel",
+    "id": "mok",
+    "requirement": "Only well-known MOKs",
+    "status": "pass"
+   }
+  ],
+  "time": 1797269765
+ },
+ "last_sync": {
+  "default": "sb",
+  "entries": [
+   "sb",
+   "eac"
+  ],
+  "ok": true,
+  "slot": "A",
+  "time": 1797270662,
+  "valve_kernel": "/boot/vmlinuz-linux-neptune-73"
+ },
+ "menu_entries": [
+  "eac",
+  "sb",
+  "firmware",
+  "fwsetup"
+ ],
+ "mok_enrolled": true,
+ "mok_pending": false,
+ "next": {
+  "action": "reboot-eac",
+  "detail": "Anti-cheat games only run there.",
+  "eac_ready": true,
+  "epic_installed": true,
+  "failed_checks": [],
+  "fortnite_dir": "/home/deck/Games/Fortnite",
+  "key_mode": "owner",
+  "step": "play",
+  "steps": {
+   "eac": true,
+   "epic": true,
+   "install": true,
+   "key": true,
+   "secure-boot": true
+  },
+  "title": "Restart into SteamOS + EAC"
+ },
+ "next_boot": "sb",
+ "progress": [
+  {
+   "detail": "",
+   "id": "install",
+   "state": "done",
+   "title": "Boot files and boot entry"
+  },
+  {
+   "detail": "",
+   "id": "apps",
+   "state": "done",
+   "title": "Epic Games Launcher and Easy Anti-Cheat"
+  },
+  {
+   "detail": "your own keys",
+   "id": "keys",
+   "state": "done",
+   "title": "Secure Boot keys"
+  },
+  {
+   "detail": "",
+   "id": "mok",
+   "state": "done",
+   "title": "Kernel key (MOK)"
+  },
+  {
+   "detail": "",
+   "id": "secure-boot",
+   "state": "done",
+   "title": "Secure Boot on"
+  },
+  {
+   "detail": "",
+   "id": "checks",
+   "state": "done",
+   "title": "Epic's checks pass on SteamOS + EAC"
+  },
+  {
+   "detail": "",
+   "id": "fortnite",
+   "state": "done",
+   "title": "Fortnite installed"
+  }
+ ],
+ "sb_keys_created": true,
+ "secure_boot": true,
+ "setup_failed": null,
+ "setup_mode": false,
+ "setup_step": "done",
+ "state_dir": "/home/.eacsteam",
+ "steam_deck": null,
+ "version": "0.2.8"
+}
