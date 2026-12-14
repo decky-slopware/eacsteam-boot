@@ -35,7 +35,7 @@ DEFAULT_CONFIG = {
     # Which entry the eacsteam grub menu boots when nothing else was requested.
     "DEFAULT_ENTRY": "eac",          # eac | sb
     # grub menu timeout in seconds (the Decky plugin / `eacsteam boot` skip it).
-    "TIMEOUT": "3",
+    "TIMEOUT": "0",
     # Offer "SteamOS (Valve kernel, Secure Boot)": a copy of Valve's kernel
     # signed with your own db key. Needs `eacsteam sb create-keys` + enrollment.
     # Which Secure Boot keys the wizard uses. factory: keep the vendor's keys (their
