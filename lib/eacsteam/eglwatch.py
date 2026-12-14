@@ -15,7 +15,9 @@ import subprocess
 import time
 
 LOG_DIR = os.path.expanduser("~/.local/share/com.epicgames.eglv2/logs")
-LAUNCHER = "usr/bin/EpicGamesLauncher"
+# the launcher rewrites its command line ("EpicGamesLauncher -minimized ..."), but not its
+# process name: the executable's name cut to 15 characters
+LAUNCHER_COMM = "EpicGamesLaunch"
 HIDDEN = ("App.Window.ReadyStayedHidden", "App.Startup.StartHiddenLinkActivation")
 SHOWN = ("App.Window.ReadyRevealed", "DeepLink.HiddenStartRevealed", "App.Foreground.Presented")
 
@@ -42,8 +44,21 @@ def _out(cmd):
         return []
 
 
-def launcher_pids():
-    return _out(["pgrep", "-u", str(os.getuid()), "-f", LAUNCHER])
+def launcher_pids(proc="/proc", uid=None):
+    uid = os.getuid() if uid is None else uid
+    out = []
+    for p in os.listdir(proc):
+        if not p.isdigit():
+            continue
+        try:
+            if os.stat(os.path.join(proc, p)).st_uid != uid:
+                continue
+            with open(os.path.join(proc, p, "comm")) as f:
+                if f.read().strip() == LAUNCHER_COMM:
+                    out.append(p)
+        except OSError:
+            continue
+    return out
 
 
 def windows(pids):

@@ -191,7 +191,8 @@ rc=$?
 if [ -n "$wallet" ]; then
   # the launcher relaunches itself (self-updates, second instances): keep the wallet until
   # no launcher process is left
-  while pgrep -u "$(id -u)" -f "usr/bin/EpicGamesLauncher" >/dev/null 2>&1; do sleep 2; done
+  # by process name: the launcher rewrites its command line
+  while pgrep -u "$(id -u)" -x EpicGamesLaunch >/dev/null 2>&1; do sleep 2; done
   kill "$wallet" 2>/dev/null
 fi
 exit $rc

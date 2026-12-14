@@ -398,6 +398,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   ReadyRevealed/HiddenStartRevealed/Foreground.Presented); maps them back when the launcher
   reveals itself and Fortnite has no window. Fortnite window = xdotool classname/name match
   (UNVERIFIED which one matches on the device).
+- 0.3.5 watcher never saw the launcher: EGL rewrites its argv ("EpicGamesLauncher -minimized ..."),
+  so `pgrep -f usr/bin/EpicGamesLauncher` matched nothing (same bug in the 0.3.4 KWallet
+  keep-alive). Process name (comm) is unaffected: "EpicGamesLaunch" (AppRun.wrapped is a 31 KB
+  starter that execs usr/bin/EpicGamesLauncher; the AppImage runtime process also has that comm).
+  0.3.6 matches by comm in both. Lesson: don't pgrep -f for apps that rewrite argv.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

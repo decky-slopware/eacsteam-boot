@@ -628,3 +628,17 @@ INFO eglv2_lib: src/lib.rs:4674: main-window:ready received; revealing main wind
         text = epic.wrapper_script({"tmp": "/t", "appimage": "/a"})
         self.assertIn('[ "$XDG_CURRENT_DESKTOP" = gamescope ]', text)
         self.assertIn("egl-watch", text)
+
+
+class LauncherPids(unittest.TestCase):
+    def test_finds_launcher_by_process_name(self):
+        from eacsteam import eglwatch as w
+        proc = os.path.join(_TMP, "fakeproc")
+        uid = os.getuid()
+        for pid, comm in (("101", "EpicGamesLaunch"), ("102", "bash"), ("103", "EpicGamesLaunch")):
+            os.makedirs(os.path.join(proc, pid), exist_ok=True)
+            with open(os.path.join(proc, pid, "comm"), "w") as f:
+                f.write(comm + "\n")
+        os.makedirs(os.path.join(proc, "self"), exist_ok=True)
+        self.assertEqual(sorted(w.launcher_pids(proc, uid)), ["101", "103"])
+        self.assertEqual(w.launcher_pids(proc, uid + 1), [], "other users' launchers don't count")
