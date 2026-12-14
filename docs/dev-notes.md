@@ -381,6 +381,14 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   so ~5 s black instead of the logo. Bazzite: FB_EFI=y, FB_VESA=y, SYSFB_SIMPLEFB=y,
   DRM_AMDGPU=m; Valve's initramfs has no amdgpu (built into its kernel). Fix (0.3.3):
   `video=efifb:off video=vesafb:off` in EAC_COMPAT. UNVERIFIED on screen until the next EAC boot.
+- First Fortnite start through `eacsteam play` (2026-12-14): play OK; EGL started hidden
+  (`App.Startup.StartHiddenLinkActivation mode=Tray`, so the minimized/silent start works) and
+  restored the session from KWallet, then self-updated 0.134 -> 0.135 and relaunched; the
+  wrapper had stopped KWallet when the first process exited, so the relaunched one got
+  `No default store has been set` -> no refresh token -> sign-in window, and Steam stayed on
+  it. Fix (0.3.4): keep the wallet until no `usr/bin/EpicGamesLauncher` process is left.
+  KWallet timing in Game Mode: ksecretd owns org.freedesktop.secrets after ~60 ms, default
+  collection (kdewallet) after ~70 ms; ksecretd aborts without DISPLAY (fine under Steam).
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

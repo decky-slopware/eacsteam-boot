@@ -169,7 +169,7 @@ if ! command -v fusermount >/dev/null 2>&1 && ! command -v fusermount3 >/dev/nul
   export APPIMAGE_EXTRACT_AND_RUN=1
 fi
 # The launcher keeps its sign-in in the Secret Service (KWallet). Desktop Mode runs KWallet,
-# Game Mode doesn't: start it for the launcher's lifetime only, and stop it again after.
+# Game Mode doesn't: start it for as long as any launcher process runs, then stop it.
 wallet=
 if ! busctl --user status org.freedesktop.secrets >/dev/null 2>&1; then
   for d in {bins}; do
@@ -183,7 +183,12 @@ if ! busctl --user status org.freedesktop.secrets >/dev/null 2>&1; then
 fi
 "$APP" "$@"
 rc=$?
-[ -n "$wallet" ] && kill "$wallet" 2>/dev/null
+if [ -n "$wallet" ]; then
+  # the launcher relaunches itself (self-updates, second instances): keep the wallet until
+  # no launcher process is left
+  while pgrep -u "$(id -u)" -f "usr/bin/EpicGamesLauncher" >/dev/null 2>&1; do sleep 2; done
+  kill "$wallet" 2>/dev/null
+fi
 exit $rc
 """
 
