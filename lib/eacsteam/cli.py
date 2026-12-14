@@ -774,8 +774,12 @@ def setup_preview(cfg):
     if trust == "mok" and active_mok_enrolled(cfg, load_state()) is not True:
         lines.append(f"  * queues the kernel vendor's key ({kid.split('-')[0]}) for the blue MokManager screen:\n"
                      "    you pick a one-time password now and type it there once")
-    lines.append("  * sets the next boot to SteamOS EAC and offers to reboot "
-                 + ("into the BIOS, where you turn Secure Boot on" if not sb["secure_boot"] else "now"))
+    if mode == "owner" and not sb["owner_db_enrolled"] and not sb["setup_mode"]:
+        lines.append("  * backs up your Secure Boot keys and offers to restart into the BIOS, where you clear\n"
+                     "    the factory keys once; run setup again afterwards and it enrolls the new ones")
+    else:
+        lines.append("  * sets the next boot to SteamOS EAC and offers to reboot "
+                     + ("into the BIOS, where you turn Secure Boot on" if not sb["secure_boot"] else "now"))
     return "\n".join(lines)
 
 
