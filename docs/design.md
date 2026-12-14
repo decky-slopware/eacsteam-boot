@@ -130,7 +130,7 @@ Keys and certificates EAC sees:
 
 The launcher's anti-cheat bootstrapper installs EAC at the first game start, elevated with
 pkexec. In Game Mode pkexec has no password agent, and `deck` often has no password, so
-`eacsteam eac install`:
+`eacsteam anticheat install`:
 1. requires the EAC entry;
 2. writes `/etc/polkit-1/rules.d/49-eacsteam-eac-install.rules`, which allows that user's pkexec
    only while `Date.now() < expiry`, so it is dead at the deadline even if never deleted. A

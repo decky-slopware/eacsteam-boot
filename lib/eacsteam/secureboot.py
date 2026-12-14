@@ -386,7 +386,7 @@ def enroll(actions, with_cachyos_ca=False, assume_yes=False, keep_vendor=True):
             "go to Security > Secure Boot > Key Management, choose 'Clear Secure Boot keys' (or 'Delete all "
             "keys'), save, boot SteamOS from its normal entry with Secure Boot off, and run this again.")
     if not keys_exist():
-        raise Error("no keys yet: run `eacsteam sb create-keys` first")
+        raise Error("no keys yet: run `eacsteam keys create` first")
     defaults = [v for v in DEFAULT_VARS if efi.efivar(v) is not None]
     if "dbDefault" not in defaults or "PKDefault" not in defaults:
         warn("the firmware doesn't expose factory default keys (PKDefault/dbDefault). 'Restore factory "
@@ -475,4 +475,4 @@ def _cachyos_ca():
     for k in artifacts.installed_kernels():
         if k["vendor"] == "cachyos":
             return os.path.join(artifacts.kernel_dir(k["id"]), k["trust_cert"])
-    raise Error("add a CachyOS kernel first (`eacsteam kernels add cachyos-eac-...`): its CA comes with it")
+    raise Error("add a CachyOS kernel first (`eacsteam kernel add cachyos-eac-...`): its CA comes with it")

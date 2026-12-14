@@ -254,11 +254,11 @@ def cmd_kernels(args):
         out(args, {"pinned": pinned, "discovered": found},
             "\n".join([f"  {k['id']}  (pinned)" for k in pinned] +
                       [f"  {k['id']}  (newer, unpinned: add with --allow-unpinned)" for k in found]))
-    elif args.action in ("add", "remove", "select") and not args.apply:
+    elif args.action in ("add", "remove", "use") and not args.apply:
         verb = {"add": f"download and verify {args.id}, copy it to the ESP's eacsteam folder and add it to "
                        "the boot menu",
                 "remove": f"take {args.id} out of the boot menu, then delete its files (ESP copy included)",
-                "select": f"make {args.id} the EAC entry's kernel (copies it to the ESP if needed) and "
+                "use": f"make {args.id} the EAC entry's kernel (copies it to the ESP if needed) and "
                           "rewrite the boot menu"}[args.action]
         print(f"  [dry run] {verb}", file=sys.stderr)
         print("\nThat was a dry run. Run again with --apply to do it.")
@@ -272,7 +272,7 @@ def cmd_kernels(args):
                                 "signature check alone")
                 spec = next((k["spec"] for k in artifacts.discover() if k["id"] == args.id), None)
                 if spec is None:
-                    raise Error(f"no kernel called {args.id}; see `eacsteam kernels available --online`")
+                    raise Error(f"no kernel called {args.id}; see `eacsteam kernel available --online`")
             artifacts.fetch_kernel(args.id, spec, extra_kmods(cfg, args.id))
             warn_trust(args.id)
             install.install_esp_kernels(Actions(True), [args.id], True)
@@ -288,10 +288,10 @@ def cmd_kernels(args):
                 save_state(st)
             sync.sync()   # menu without it first, then its files
             install.remove_esp_kernel(Actions(True), args.id)
-    elif args.action == "select":
+    elif args.action == "use":
         require_root()
         if args.id not in {k["id"] for k in artifacts.installed_kernels()}:
-            raise Error(f"{args.id} isn't installed (`eacsteam kernels add {args.id} --apply`)")
+            raise Error(f"{args.id} isn't installed (`eacsteam kernel add {args.id} --apply`)")
         with lock():
             install.install_esp_kernels(Actions(True), [args.id], True)
             st["active_kernel"] = args.id
@@ -304,9 +304,9 @@ def warn_trust(kid):
     meta = artifacts.kernel_meta(kid)
     if meta["trust"] == "mok" and mok.is_enrolled(open(os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der"),
                                                        "rb").read()) is False:
-        warn(f"{kid} needs its vendor's MOK enrolled: run `sudo eacsteam sb mok-enroll`")
+        warn(f"{kid} needs its vendor's MOK enrolled: run `sudo eacsteam keys mok`")
     if meta["trust"] == "db" and not secureboot.status()["cachyos_ca_enrolled"]:
-        warn(f"{kid} needs the CachyOS EAC CA in db: enroll keys with `sudo eacsteam sb enroll --with-cachyos-ca`")
+        warn(f"{kid} needs the CachyOS EAC CA in db: enroll keys with `sudo eacsteam keys enroll --with-cachyos-ca`")
 
 
 # --- install / repair / uninstall / sync ----------------------------------------------------------
@@ -474,7 +474,7 @@ def cmd_boot(args):
         if target == "stock":
             if sb and not args.force:
                 raise Error("Secure Boot is on, and SteamOS's own boot loader isn't signed: it wouldn't start. "
-                            "Use `eacsteam boot sb` for the Valve kernel under Secure Boot, or turn Secure Boot "
+                            "Use `eacsteam restart secure --later` for the Valve kernel under Secure Boot, or turn Secure Boot "
                             "off in the BIOS.")
             steam = [e for e in efi.boot_entries() if "steamos" in e["path"].lower() and e not in install.our_entries()]
             if not steam:
@@ -543,12 +543,12 @@ def cmd_sb(args):
     require_root()
     acts = Actions(args.apply)
     with lock():
-        if args.action == "create-keys":
+        if args.action == "create":
             secureboot.create_keys(acts)
         elif args.action == "enroll":
             secureboot.enroll(acts, with_cachyos_ca=args.with_cachyos_ca, assume_yes=args.yes,
                               keep_vendor=load_config().get("SB_KEEP_VENDOR_CERTS", "yes") != "no")
-        elif args.action == "use-own-keys":
+        elif args.action == "own":
             def switch():
                 save_config_value("SB_KEYS", "owner")
                 save_config_value("SB_ENTRY", "yes")
@@ -561,7 +561,7 @@ def cmd_sb(args):
         elif args.action == "backup":
             acts.do("save every Secure Boot variable to " + secureboot.backup_root(),
                     secureboot.backup_vars, True)
-        elif args.action == "mok-enroll":
+        elif args.action == "mok":
             kid = sync.active_kernel_id(load_config(), load_state())
             cert = os.path.join(artifacts.kernel_dir(kid), "certs", "mok.der")
             if not os.path.exists(cert):
@@ -592,7 +592,7 @@ def cmd_eac(args):
         return
     require_root()
     acts = Actions(args.apply)
-    {"install": eac.install, "uninstall": eac.uninstall, "start": eac.start}[args.action](acts)
+    {"install": eac.install, "remove": eac.uninstall, "start": eac.start}[args.action](acts)
     if not args.apply:
         print("\nThat was a dry run. Run again with --apply to do it.")
 
@@ -608,7 +608,7 @@ def cmd_epic(args):
         epic.install(acts, update=args.action == "update")
         if args.apply:
             print(EPIC_READY)
-    elif args.action == "uninstall":
+    elif args.action == "remove":
         epic.uninstall(acts, keep_appimage=args.keep_appimage)
     if not args.apply:
         print("\nThat was a dry run. Run again with --apply to do it.")
@@ -647,7 +647,7 @@ def cmd_self_update(args):
 
 EPIC_READY = """
 Epic Games Launcher is ready. If Easy Anti-Cheat's service isn't installed yet:
-    sudo eacsteam eac install --apply
+    sudo eacsteam anticheat install --apply
 (or 'Install Easy Anti-Cheat' in the Decky plugin). It doesn't need the launcher or a game.
 """
 
@@ -981,76 +981,135 @@ If the Secure Boot switch turned itself off, turn it back on in the BIOS afterwa
 # --- argument parsing -----------------------------------------------------------------------------
 
 
+# User-facing target names; the old ids keep working.
+TARGETS = {"eac": "eac", "secure": "sb", "sb": "sb", "steamos": "stock", "stock": "stock"}
+# old action names -> current ones, per command
+ACTION_ALIASES = {
+    "kernel": {"select": "use"},
+    "keys": {"use-own-keys": "own", "create-keys": "create", "mok-enroll": "mok", "mok-cancel": "mok-cancel"},
+    "anticheat": {"uninstall": "remove"},
+    "launcher": {"uninstall": "remove"},
+}
+# old command names, still accepted
+OLD_COMMANDS = {"boot": "restart", "self-update": "update", "kernels": "kernel", "sb": "keys",
+                "eac": "anticheat", "epic": "launcher", "switch-to-desktop": "desktop"}
+
+
+def rename_old(argv):
+    argv = list(argv)
+    for i, a in enumerate(argv):
+        if a.startswith("-"):
+            continue
+        if a in OLD_COMMANDS:
+            argv[i] = OLD_COMMANDS[a]
+            if a == "boot" and "--reboot" not in argv and "--firmware-setup" not in argv:
+                argv.append("--later")
+        break
+    return argv
+
+
+def _target(v):
+    if v not in TARGETS:
+        raise argparse.ArgumentTypeError("eac, secure or steamos")
+    return TARGETS[v]
+
+
 def build_parser():
-    p = argparse.ArgumentParser(prog="eacsteam", description=__doc__)
+    p = argparse.ArgumentParser(
+        prog="eacsteam", description=__doc__,
+        epilog="Targets: eac = SteamOS + EAC, secure = SteamOS (Secure Boot, own keys only), "
+               "steamos = SteamOS (Valve's own entry, needs Secure Boot off).")
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("-q", "--quiet", action="store_true")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    visible = ["setup", "status", "check", "restart", "default", "update", "repair", "uninstall",
+               "kernel", "keys", "anticheat", "launcher", "desktop"]
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="{" + ",".join(visible) + "}")
 
-    def add(name, fn, help, apply=False):
-        sp = sub.add_parser(name, help=help)
+    def add(name, fn, help=None, apply=False, aliases=()):
+        sp = sub.add_parser(name, aliases=list(aliases), **({"help": help} if help else {}))
         sp.set_defaults(fn=fn)
         if apply:
             sp.add_argument("--apply", action="store_true", help="actually do it (default is a dry run)")
             sp.add_argument("-y", "--yes", action="store_true", help="answer yes to ordinary confirmations "
-                            "(never to Secure Boot key or ESP writes needing 'yes')")
+                            "(never to the Secure Boot PK step)")
         return sp
 
-    sp = add("setup", cmd_setup, "guided setup (start here)", apply=True)
+    sp = add("setup", cmd_setup, "guided install and setup; start here, re-run any time", apply=True)
     sp.add_argument("--force", action="store_true")
     sp.add_argument("--no-reboot", action="store_true", help="never offer to reboot at the end (Decky plugin)")
-    add("status", cmd_status, "what's installed and how this boot started")
-    add("check", cmd_check, "check Epic's EAC requirements for this boot")
-    sp = add("fetch", cmd_fetch, "download and verify boot files and the kernel")
-    sp.add_argument("--kernel")
-    sp = add("kernels", cmd_kernels, "list, add, remove or select EAC kernels", apply=True)
-    sp.add_argument("action", choices=["list", "available", "add", "remove", "select"])
+    add("status", cmd_status, "what's installed, how this boot started, what's next")
+    add("check", cmd_check, "Epic's anti-cheat requirements, checked on this boot")
+
+    sp = add("restart", cmd_boot, "restart into eac, secure or steamos (this boot only)")
+    sp.add_argument("target", type=_target, metavar="{eac,secure,steamos}")
+    sp.add_argument("--bios", "--firmware-setup", dest="firmware_setup", action="store_true",
+                    help="restart into the BIOS first (it then starts the target)")
+    sp.add_argument("--later", action="store_true", help="only set the next boot, don't restart now")
+    sp.add_argument("--reboot", action="store_true", help=argparse.SUPPRESS)
+    sp.add_argument("--force", action="store_true")
+    sp = add("default", cmd_default, "what starts on power-on: eac, secure or steamos", apply=True)
+    sp.add_argument("entry", type=_target, metavar="{eac,secure,steamos}")
+
+    sp = add("update", cmd_self_update, "update eacsteam (boot files are refreshed after)", apply=True)
+    sp.add_argument("--check", action="store_true", help="only report whether an update exists")
+    sp.add_argument("--undo", "--rollback", dest="rollback", action="store_true", help="go back to the previous version")
+    sp.add_argument("--channel", choices=["stable", "master"], default="stable")
+    sp.add_argument("--force", action="store_true")
+    sp = add("repair", cmd_repair, "put back anything missing or outdated", apply=True)
+    sp.add_argument("--etc-only", action="store_true", help=argparse.SUPPRESS)
+    sp = add("uninstall", cmd_uninstall, "remove the boot entry and eacsteam's files", apply=True)
+    sp.add_argument("--everything", "--purge", dest="purge", action="store_true",
+                    help="also kernels and eacsteam's code (keys and backups stay)")
+
+    sp = add("kernel", cmd_kernels, "SteamOS + EAC kernels: list, available, add, remove, use", apply=True)
+    sp.add_argument("action", choices=["list", "available", "add", "remove", "use", "select"], metavar="ACTION")
     sp.add_argument("id", nargs="?")
     sp.add_argument("--online", action="store_true", help="also look for newer kernels")
     sp.add_argument("--allow-unpinned", action="store_true")
-    add("install", cmd_install, "install files, units and boot entry", apply=True)
-    sp = add("repair", cmd_repair, "put back anything missing", apply=True)
-    sp.add_argument("--etc-only", action="store_true", help="only units and the keep list (never the ESP)")
-    sp = add("uninstall", cmd_uninstall, "remove everything eacsteam installed", apply=True)
-    sp.add_argument("--purge", action="store_true", help="also delete downloaded kernels and code")
-    sp = add("sync", cmd_sync, "regenerate the boot menu for the current SteamOS image")
-    sp.add_argument("--unit", action="store_true", help=argparse.SUPPRESS)
-    sp.add_argument("--settle", type=int, default=0, help=argparse.SUPPRESS)
-    add("eac-boot-early", cmd_eac_boot_early, "(internal: run by systemd early on the EAC entry)")
-    add("eac-boot-setup", cmd_eac_boot_setup, "(internal: run by systemd on the EAC entry)")
-    add("boot-done", cmd_boot_done, "(internal: run by systemd after each boot)")
-    sp = add("boot", cmd_boot, "choose what the next boot starts")
-    sp.add_argument("target", choices=["eac", "sb", "stock"])
-    sp.add_argument("--reboot", action="store_true")
-    sp.add_argument("--firmware-setup", action="store_true", help="reboot into the BIOS (it then boots the target)")
-    sp.add_argument("--force", action="store_true")
-    add("switch-to-desktop", cmd_switch_desktop, "Game Mode -> Desktop Mode")
-    sp = add("default", cmd_default, "what starts on power-on (eac, sb or stock)", apply=True)
-    sp.add_argument("entry", choices=["eac", "sb", "stock"])
-    sp = add("sb", cmd_sb, "Secure Boot keys and MOK", apply=True)
-    sp.add_argument("action", choices=["status", "backup", "use-own-keys", "create-keys", "enroll", "mok-enroll", "mok-cancel"])
+    sp = add("keys", cmd_sb, "Secure Boot keys: status, backup, own, mok, mok-cancel", apply=True)
+    sp.add_argument("action", metavar="ACTION", choices=[
+        "status", "backup", "own", "create", "enroll", "mok", "mok-cancel",
+        "use-own-keys", "create-keys", "mok-enroll"])
     sp.add_argument("--with-cachyos-ca", action="store_true")
-    sp = add("eac", cmd_eac, "install and manage Easy Anti-Cheat", apply=True)
-    sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "uninstall", "start"])
-    sp = add("self-update", cmd_self_update, "update eacsteam and its Decky plugin", apply=True)
-    sp.add_argument("--check", action="store_true", help="only report whether an update exists")
-    sp.add_argument("--channel", choices=["stable", "master"], default="stable")
-    sp.add_argument("--rollback", action="store_true", help="go back to the previous version")
-    sp.add_argument("--force", action="store_true")
-    sp = add("epic", cmd_epic, "Epic Games Launcher for Fortnite", apply=True)
-    sp.add_argument("action", nargs="?", default="status", choices=["status", "install", "update", "uninstall"])
+    sp = add("anticheat", cmd_eac, "Easy Anti-Cheat's service: status, install, remove", apply=True)
+    sp.add_argument("action", nargs="?", default="status", metavar="ACTION",
+                    choices=["status", "install", "remove", "start", "uninstall"])
+    sp = add("launcher", cmd_epic, "Epic Games Launcher: status, install, update, remove", apply=True)
+    sp.add_argument("action", nargs="?", default="status", metavar="ACTION",
+                    choices=["status", "install", "update", "remove", "uninstall"])
     sp.add_argument("--keep-appimage", action="store_true")
+    add("desktop", cmd_switch_desktop, "switch Game Mode to Desktop Mode")
+
+    # internal: setup, units and the plugin use these
+    sp = add("install", cmd_install, apply=True)
+    sp = add("fetch", cmd_fetch)
+    sp.add_argument("--kernel")
+    sp = add("sync", cmd_sync)
+    sp.add_argument("--unit", action="store_true")
+    sp.add_argument("--settle", type=int, default=0)
+    add("eac-boot-early", cmd_eac_boot_early)
+    add("eac-boot-setup", cmd_eac_boot_setup)
+    add("boot-done", cmd_boot_done)
     return p
 
 
+def normalize(args):
+    """Map old command and action names onto the current ones."""
+    if hasattr(args, "action") and args.cmd in ACTION_ALIASES:
+        args.action = ACTION_ALIASES[args.cmd].get(args.action, args.action)
+    if args.cmd == "restart" and not args.later:
+        args.reboot = True
+    return args
+
+
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    args = normalize(build_parser().parse_args(rename_old(sys.argv[1:] if argv is None else argv)))
     if args.quiet or args.json:
         set_quiet(True)
     for name in ("id",):
-        if getattr(args, "action", None) in ("add", "remove", "select") and not getattr(args, name, None):
-            print(f"eacsteam: kernels {args.action} needs a kernel id", file=sys.stderr)
+        if args.cmd == "kernel" and args.action in ("add", "remove", "use") and not getattr(args, name, None):
+            print(f"eacsteam: kernel {args.action} needs a kernel id", file=sys.stderr)
             return 2
     try:
         if getattr(args, "apply", False) and os.geteuid() == 0:

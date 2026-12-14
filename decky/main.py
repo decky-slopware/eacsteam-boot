@@ -25,22 +25,22 @@ ACTIONS = {
     "setup": ["setup", "--no-reboot"],
     "repair": ["repair"],
     "uninstall": ["uninstall"],
-    "uninstall-purge": ["uninstall", "--purge"],
-    "own-keys": ["sb", "use-own-keys"],
-    "sb-backup": ["sb", "backup"],
-    "mok-enroll": ["sb", "mok-enroll"],
-    "mok-cancel": ["sb", "mok-cancel"],
-    "epic-install": ["epic", "install"],
-    "epic-update": ["epic", "update"],
-    "epic-uninstall": ["epic", "uninstall"],
-    "eac-install": ["eac", "install"],
-    "eac-uninstall": ["eac", "uninstall"],
-    "self-update": ["self-update"],
-    "self-update-master": ["self-update", "--channel", "master"],
-    "self-rollback": ["self-update", "--rollback"],
+    "uninstall-purge": ["uninstall", "--everything"],
+    "own-keys": ["keys", "own"],
+    "sb-backup": ["keys", "backup"],
+    "mok-enroll": ["keys", "mok"],
+    "mok-cancel": ["keys", "mok-cancel"],
+    "epic-install": ["launcher", "install"],
+    "epic-update": ["launcher", "update"],
+    "epic-uninstall": ["launcher", "remove"],
+    "eac-install": ["anticheat", "install"],
+    "eac-uninstall": ["anticheat", "remove"],
+    "self-update": ["update"],
+    "self-update-master": ["update", "--channel", "master"],
+    "self-rollback": ["update", "--undo"],
     "default-eac": ["default", "eac"],
-    "default-sb": ["default", "sb"],
-    "default-stock": ["default", "stock"],
+    "default-sb": ["default", "secure"],
+    "default-stock": ["default", "steamos"],
 }
 KERNEL_OPS = ("add", "remove", "select")
 KID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
@@ -65,7 +65,7 @@ def tool(argv=()):
     self-update may have put a newer build there). Rollback always uses the bundled copy, so a
     broken update can still be undone."""
     bundled = bundled_tool()
-    if "--rollback" in argv and os.path.exists(bundled):
+    if ("--undo" in argv or "--rollback" in argv) and os.path.exists(bundled):
         return bundled
     installed = os.path.join(STATE, "bin", "eacsteam")
     if not os.path.exists(installed):
@@ -79,7 +79,7 @@ def resolve(action, arg=""):
     if action in ACTIONS:
         return list(ACTIONS[action])
     if action.startswith("kernel-") and action[7:] in KERNEL_OPS and KID.match(arg or ""):
-        return ["kernels", action[7:], arg]
+        return ["kernel", {"select": "use"}.get(action[7:], action[7:]), arg]
     return None
 
 
@@ -175,37 +175,37 @@ class Plugin:
         return await run_json("check")
 
     async def kernels_available(self):
-        return await run_json("kernels", "available")
+        return await run_json("kernel", "available")
 
     async def eac_status(self):
-        return await run_json("eac")
+        return await run_json("anticheat")
 
     async def epic_status(self):
-        return await run_json("epic", "status")
+        return await run_json("launcher", "status")
 
     async def sb_status(self):
-        return await run_json("sb", "status")
+        return await run_json("keys", "status")
 
     async def update_check(self, channel: str = "stable"):
         if channel not in ("stable", "master"):
             channel = "stable"
-        return await run_json("self-update", "--check", "--channel", channel)
+        return await run_json("update", "--check", "--channel", channel)
 
     async def boot(self, target: str, how: str = "reboot"):
         """how: reboot | bios | later"""
         if target not in ("eac", "sb", "stock") or how not in ("reboot", "bios", "later"):
             return {"ok": False, "output": "bad request"}
-        extra = {"reboot": ["--reboot"], "bios": ["--firmware-setup"], "later": []}[how]
-        return text(await run("boot", target, *extra))
+        extra = {"reboot": [], "bios": ["--bios"], "later": ["--later"]}[how]
+        return text(await run("restart", {"sb": "secure", "stock": "steamos"}.get(target, target), *extra))
 
     async def set_default(self, entry: str):
         """The user's pick in the plugin is the confirmation: BootOrder/menu default only."""
         if entry not in ("eac", "sb", "stock"):
             return {"ok": False, "output": "unknown entry"}
-        return text(await run("default", entry, "--apply"))
+        return text(await run("default", {"sb": "secure", "stock": "steamos"}.get(entry, entry), "--apply"))
 
     async def switch_desktop(self):
-        return text(await run("switch-to-desktop"))
+        return text(await run("desktop"))
 
     async def plan(self, action: str, arg: str = ""):
         """Dry run: exactly what `action` would do. Shown to the user before start()."""

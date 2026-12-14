@@ -207,7 +207,7 @@ def fetch_kernel(kid, spec=None, extra_kmods=()):
     """Download and unpack a kernel. `spec` defaults to the pinned entry."""
     spec = spec or pins()["kernels"].get(kid)
     if spec is None:
-        raise Error(f"unknown kernel {kid!r}; see `eacsteam kernels available`")
+        raise Error(f"unknown kernel {kid!r}; see `eacsteam kernel available`")
     final = kernel_dir(kid)
     if os.path.exists(os.path.join(final, "kernel.json")):
         log(f"kernel {kid} is already installed")

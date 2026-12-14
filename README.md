@@ -52,7 +52,7 @@ firmware ──► SteamOS (stock entry, untouched)
 * **Optional: your own Secure Boot keys.** With the factory keys, stock SteamOS needs Secure Boot
   off. With your own keys, eacsteam signs a copy of Valve's kernel after every SteamOS update and
   adds "SteamOS (Secure Boot)", so you switch from the plugin with Secure Boot
-  always on (`sudo eacsteam sb use-own-keys --apply`, or the plugin's Advanced section).
+  always on (`sudo eacsteam keys own --apply`, or the plugin's Advanced section).
 
 ### Kernels
 
@@ -126,17 +126,22 @@ All three are the same install: same games, saves and settings.
 ## Everyday use
 
 ```bash
-eacsteam status                        # what's installed, how this boot started
-eacsteam check                         # Epic's EAC requirements, one by one
-sudo eacsteam boot eac --reboot        # boot the EAC entry once
-sudo eacsteam boot sb --reboot         # SteamOS (Secure Boot), own keys only, once
-sudo eacsteam boot stock --reboot      # stock SteamOS (only with Secure Boot off)
-sudo eacsteam default eac --apply      # start SteamOS + EAC on power-on (default stock: undo)
-eacsteam kernels list
-sudo eacsteam kernels add cachyos-eac-7.3.7-3 --apply
-sudo eacsteam kernels select cachyos-eac-7.3.7-3 --apply
-sudo eacsteam repair --apply           # put back anything missing
+eacsteam status                         # what's installed, how this boot started, what's next
+eacsteam check                          # Epic's anti-cheat requirements on this boot
+sudo eacsteam restart eac               # restart into SteamOS + EAC, once
+sudo eacsteam restart secure            # SteamOS (Secure Boot), own keys only
+sudo eacsteam restart steamos           # SteamOS via Valve's own entry (Secure Boot off)
+sudo eacsteam default eac --apply       # what starts on power-on (eac, secure or steamos)
+eacsteam kernel list
+sudo eacsteam kernel add cachyos-eac-7.3.7-3 --apply
+sudo eacsteam kernel use cachyos-eac-7.3.7-3 --apply
+sudo eacsteam keys own --apply          # switch to your own Secure Boot keys
+sudo eacsteam anticheat install --apply # Easy Anti-Cheat's service
+sudo eacsteam launcher install --apply  # Epic Games Launcher
+sudo eacsteam repair --apply            # put back anything missing
 ```
+
+Old command names (`boot`, `sb`, `eac`, `epic`, `kernels`, `self-update`) still work.
 
 Every command that changes something is a dry run unless you pass `--apply`. Add `--json`
 for machine-readable output; the Decky plugin uses this.
@@ -161,8 +166,8 @@ everything the CLI does:
 All built in. The setup wizard's last step does it, or the Decky plugin's buttons, or:
 
 ```bash
-sudo eacsteam epic install --apply     # Epic's official AppImage, wrapper, launcher links
-sudo eacsteam eac install --apply      # Easy Anti-Cheat's service (Epic's standalone setup)
+sudo eacsteam launcher install --apply     # Epic's official AppImage, wrapper, launcher links
+sudo eacsteam anticheat install --apply      # Easy Anti-Cheat's service (Epic's standalone setup)
 ```
 
 `eac install` runs Epic's documented standalone service setup
@@ -179,9 +184,9 @@ your Steam library.
 ## Updating eacsteam
 
 ```bash
-sudo eacsteam self-update --apply             # latest release
-sudo eacsteam self-update --channel master --apply
-sudo eacsteam self-update --rollback --apply
+sudo eacsteam update --apply             # latest release
+sudo eacsteam update --channel master --apply
+sudo eacsteam update --undo --apply
 ```
 
 Updates replace only eacsteam's code. Keys, enrolled certificates, kernels and settings stay as
@@ -212,7 +217,7 @@ notices a new version.
 
 ```bash
 sudo eacsteam uninstall --apply            # boot entry, ESP folder, units
-sudo eacsteam uninstall --apply --purge    # also kernels and code (keys/backups kept)
+sudo eacsteam uninstall --everything --apply    # also kernels and code (keys/backups kept)
 ```
 
 Enrolled keys stay enrolled. To return to ASUS's defaults, choose *Restore factory keys* in the
@@ -230,7 +235,7 @@ BIOS. To remove Universal Blue's MOK, use `mokutil --delete` or MokManager.
 - [ ] Sleep and wake, audio, brightness on the EAC entry
 - [ ] One-pass setup and the Decky plugin, end to end on a fresh install
 - [ ] Owner keys: enrolment verified, ASUS certs and dbx kept, Valve-kernel entry boots
-- [ ] `eacsteam boot eac|sb` one-shot works and the next boot returns to the default
+- [ ] `eacsteam restart eac --later|sb` one-shot works and the next boot returns to the default
 - [ ] SteamOS update (A→B): the menu follows the new image; EAC's sysext image survives; stock still boots
 - [ ] `uninstall --apply` leaves the stock boot exactly as before
 

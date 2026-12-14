@@ -349,6 +349,13 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - Owner keys live on the Ally X: SB on, SetupMode 0 after one restart; EAC entry still boots.
   Menu now hidden (TIMEOUT default 0, timeout_style=hidden, no 'Loading' echo); entry choice only
   via `boot`/`default`. The static ESP stub keeps its 5 s fallback menu (only if menu.cfg is missing).
+- 0.2.6/0.2.7 (maintainer: "consent fatigue", "fragile", "button soup"): plugin rebuilt (setup view =
+  checklist + one button; set-up view = running entry, Play Fortnite, Restart into, Starts by
+  default; rest under More, grouped); controls disabled while busy; no toasts; restart/default
+  need no dialog. Entry names: SteamOS + EAC / SteamOS (Secure Boot) / SteamOS. CLI renamed:
+  restart (was boot; now restarts unless --later), update (self-update, --undo), kernel (use),
+  keys (own, create, mok), anticheat (remove), launcher (remove), desktop, uninstall
+  --everything; targets eac/secure/steamos. Old names mapped in cli.rename_old/normalize.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

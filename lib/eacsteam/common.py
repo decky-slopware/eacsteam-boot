@@ -37,7 +37,7 @@ DEFAULT_CONFIG = {
     # grub menu timeout in seconds (the Decky plugin / `eacsteam boot` skip it).
     "TIMEOUT": "0",
     # Offer "SteamOS (Valve kernel, Secure Boot)": a copy of Valve's kernel
-    # signed with your own db key. Needs `eacsteam sb create-keys` + enrollment.
+    # signed with your own db key. Needs `eacsteam keys create` + enrollment.
     # Which Secure Boot keys the wizard uses. factory: keep the vendor's keys (their
     # Microsoft UEFI CA trusts Fedora's shim); only the kernel vendor's MOK is added,
     # and the stock entry needs Secure Boot off. owner: enroll your own keys too (db,
@@ -421,7 +421,7 @@ def esp_room_for(need, esp=None, replacing=0):
     if free - need < ESP_MIN_FREE:
         raise Error(f"the ESP would drop below {ESP_MIN_FREE >> 20} MiB free ({free >> 20} MiB free, "
                     f"{need >> 20} MiB needed). Nothing was written; remove a kernel "
-                    "(`eacsteam kernels remove`) or free space on the ESP.")
+                    "(`eacsteam kernel remove`) or free space on the ESP.")
 
 
 def esp_path():

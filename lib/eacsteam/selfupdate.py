@@ -101,7 +101,7 @@ def update(actions, channel="stable", force=False):
                 raise Error(f"the new version doesn't start; staying on {__version__}: {p.stderr.strip()}")
             install.install_release(actions, src=src, version=version)
         _rerender_units()
-        log(f"eacsteam is now {version} (previous release kept for `eacsteam self-update --rollback`)")
+        log(f"eacsteam is now {version} (previous release kept for `eacsteam update --undo`)")
 
     actions.do(f"update eacsteam {__version__} -> {version} from GitHub ({channel})", do)
     if info.get("plugin_zip") and os.path.isdir(os.path.join(DECKY_PLUGINS, "eacsteam")):

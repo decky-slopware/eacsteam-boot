@@ -1,6 +1,6 @@
 {
   "name": "eacsteam-decky",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Decky frontend for eacsteam",
   "type": "module",
   "scripts": {

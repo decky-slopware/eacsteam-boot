@@ -17,7 +17,7 @@ the old /usr stays on top and hides the new units (seen on the device: socket "n
 found"), so eacsteam takes older versions' writable overlays off first and remounts
 its modules overlay afterwards.
 
-Revert: `easyanticheat_eos uninstall standalone` (`eacsteam eac uninstall`).
+Revert: `easyanticheat_eos uninstall standalone` (`eacsteam anticheat remove`).
 """
 
 import os
@@ -134,5 +134,5 @@ def uninstall(actions):
 
 def start(actions):
     if not installed():
-        raise Error("Easy Anti-Cheat's service isn't installed (`eacsteam eac install --apply`)")
+        raise Error("Easy Anti-Cheat's service isn't installed (`eacsteam anticheat install --apply`)")
     actions.cmd(["systemctl", "start", "easyanticheat_eos.socket"], "start EAC's socket")
