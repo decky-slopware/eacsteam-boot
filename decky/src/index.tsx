@@ -72,6 +72,7 @@ const kernelsAvailable = callable<[], JsonResult<{ pinned: { id: string; title?:
 const updateCheck = callable<[channel: string], JsonResult<{ installed: string; version: string; update_available: boolean }>>("update_check");
 const bootTo = callable<[target: string, how: string], TextResult>("boot");
 const switchDesktop = callable<[], TextResult>("switch_desktop");
+const setDefault = callable<[entry: string], TextResult>("set_default");
 const plan = callable<[action: string, arg: string], TextResult>("plan");
 const start = callable<[action: string, arg: string, mokPassword: string, title: string], { ok: boolean; id?: string; output?: string }>("start");
 const poll = callable<[id: string, since: number], Poll>("poll");
@@ -381,11 +382,9 @@ function Content() {
     refresh();
   };
 
-  const restartInto = async (target: string, title: string, andPlay = false) => {
-    if (!(await explain(title, target === "stock" ? "Starts Valve's own boot entry once." :
-      andPlay ? "Fortnite starts by itself once SteamOS + EAC is up." : "This boot only; the usual default applies afterwards.",
-      "Restart"))) return;
+  const restartInto = async (target: string, _title: string, andPlay = false) => {
     if (andPlay) localStorage.setItem(LAUNCH_KEY, String(Date.now()));
+    toaster.toast({ title: "eacsteam", body: "Restarting…" });
     const r = await bootTo(target, "reboot");
     if (!r.ok) { localStorage.removeItem(LAUNCH_KEY); showText("Can't restart there", r.output); }
   };
@@ -465,7 +464,9 @@ function Content() {
                 selectedOption={st?.firmware_default ?? "stock"}
                 onChange={async (o) => {
                   if (o.data === "other" || o.data === st?.firmware_default) return;
-                  await runAction(`default-${o.data}`, `Start ${o.label} by default`);
+                  const r = await setDefault(o.data);
+                  if (r.ok) toaster.toast({ title: "eacsteam", body: `${o.label} now starts by default` });
+                  else showText("Couldn't change the default", r.output);
                   refresh();
                 }} />
             </PanelSectionRow>

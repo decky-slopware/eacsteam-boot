@@ -12,6 +12,9 @@ tool (`bin/eacsteam`, `lib/eacsteam/`) + systemd units + (later) a Decky plugin.
 ## Hard rules (from the maintainer)
 - Anything writing ESP / EFI vars / SB or MOK state / firmware: print exactly what it
   will do and stop for confirmation. Dry-run by default (`--apply` to execute).
+  Exception (maintainer, against confirmation fatigue): picking a boot target or the default
+  in the plugin (BootNext/BootOrder/grubenv, reversible) needs no extra dialog; the pick is
+  the confirmation. Installs, kernels, keys, MOK, updates and removal keep the dry-run dialog.
 - Back up the ESP before the first write. Never touch Valve's boot files.
 - Firmware entry is appended to BootOrder. It only becomes first when the user explicitly
   picks it as the default (`eacsteam default eac|sb --apply`, plugin "Starts by default");

@@ -198,6 +198,12 @@ class Plugin:
         extra = {"reboot": ["--reboot"], "bios": ["--firmware-setup"], "later": []}[how]
         return text(await run("boot", target, *extra))
 
+    async def set_default(self, entry: str):
+        """The user's pick in the plugin is the confirmation: BootOrder/menu default only."""
+        if entry not in ("eac", "sb", "stock"):
+            return {"ok": False, "output": "unknown entry"}
+        return text(await run("default", entry, "--apply"))
+
     async def switch_desktop(self):
         return text(await run("switch-to-desktop"))
 
