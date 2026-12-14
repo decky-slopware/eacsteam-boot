@@ -644,6 +644,11 @@ export default definePlugin(() => {
       const r = await playResult();
       if (r && !r.ok) showPlayProblem(r);
     });
+  // keep an existing shortcut pointed at `eacsteam play` (older versions started the launcher
+  // directly); quietly, nothing is created here
+  if (fortniteShortcut()) {
+    epicStatus().then((e) => { if (e.ok && e.data) ensureShortcuts(e.data.shortcuts); }).catch(() => {});
+  }
   return {
     name: "eacsteam",
     titleView: <div className={staticClasses.Title}>eacsteam</div>,
