@@ -374,6 +374,8 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   set, sha256-verified against the maintainer's files; wide (920x430, sha 42780242…) still empty.
   Maintainer's current Fortnite art (SGDB game 36136): sha256 portrait 4db4f973…, wide 42780242…,
   hero dc2d7c26…, logo 77b0615b…, icon 0e4b6ee4…; logo BottomLeft 50%/31%.
+- **Release v0.3.2** (2026-12-14): install.sh + eacsteam-0.3.2-decky.zip. Pending on the device: the
+  Fortnite shortcut through `eacsteam play` (refusal dialog, restart and play, -minimized).
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 
