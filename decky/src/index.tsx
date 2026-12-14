@@ -301,7 +301,7 @@ function Content() {
   useEffect(() => {
     refresh().then((s) => {
       if (!s) return;
-      // "Restart and play": start Fortnite once SteamOS EAC is up
+      // "Restart and play": start Fortnite once SteamOS + EAC is up
       const want = Number(localStorage.getItem(LAUNCH_KEY) ?? 0);
       if (want && s.booted === "eac" && Date.now() - want < 15 * 60 * 1000) {
         localStorage.removeItem(LAUNCH_KEY);
@@ -346,17 +346,17 @@ function Content() {
         if (await explain("Turn Secure Boot on", <>
           <ol style={ol}>
             <li>Security, then Secure Boot: Enabled</li>
-            <li>Save and exit. The Ally starts SteamOS EAC</li>
+            <li>Save and exit. The Ally starts SteamOS + EAC</li>
             {st.mok_pending && <li>A blue key screen appears: Enroll MOK, Continue, Yes, type your password (USB keyboard), Reboot</li>}
           </ol>
-          <div style={{ ...small, marginTop: "8px" }}>Plain SteamOS then needs Secure Boot off (or your own keys, under Advanced).</div>
+          <div style={{ ...small, marginTop: "8px" }}>SteamOS then needs Secure Boot off, unless you use your own keys (Advanced).</div>
         </>, "Restart into the BIOS")) {
           const r = await bootTo("eac", "bios");
           if (!r.ok) showText("Can't restart into the BIOS", r.output);
         }
         return;
       case "reboot-eac":
-        await restartInto("eac", n.fortnite_dir ? "Restart and play Fortnite" : "Restart into SteamOS EAC", !!n.fortnite_dir);
+        await restartInto("eac", n.fortnite_dir ? "Restart and play Fortnite" : "Restart into SteamOS + EAC", !!n.fortnite_dir);
         return;
       case "switch-desktop":
         if (await explain("Sign in to Epic", <>
@@ -383,7 +383,7 @@ function Content() {
 
   const restartInto = async (target: string, title: string, andPlay = false) => {
     if (!(await explain(title, target === "stock" ? "Starts Valve's own boot entry once." :
-      andPlay ? "Fortnite starts by itself once SteamOS EAC is up." : "This boot only; the usual default applies afterwards.",
+      andPlay ? "Fortnite starts by itself once SteamOS + EAC is up." : "This boot only; the usual default applies afterwards.",
       "Restart"))) return;
     if (andPlay) localStorage.setItem(LAUNCH_KEY, String(Date.now()));
     const r = await bootTo(target, "reboot");
@@ -434,7 +434,7 @@ function Content() {
               <ButtonItem layout="below" onClick={doNext}>
                 {{
                   setup: n.title, repair: "Update boot files", "own-keys-clear": "Restart into the BIOS",
-                  "reboot-bios": "Restart into the BIOS", "reboot-eac": n.fortnite_dir ? "Restart and play" : "Restart into SteamOS EAC",
+                  "reboot-bios": "Restart into the BIOS", "reboot-eac": n.fortnite_dir ? "Restart and play" : "Restart into SteamOS + EAC",
                   "switch-desktop": "Switch to Desktop", check: "Show what fails", play: "Play Fortnite", unsupported: "",
                 }[n.action]}
               </ButtonItem>
@@ -449,24 +449,19 @@ function Content() {
       )}
 
       {installed && (() => {
-        // "SteamOS" is the normal system: through eacsteam with your own keys (works with Secure
-        // Boot on), otherwise Valve's own boot entry (needs Secure Boot off)
         const own = entries.includes("sb");
-        const normal = own ? "sb" : "stock";
-        const normalBlocked = !own && !!st?.secure_boot;
+        const sbOn = !!st?.secure_boot;
         return (
           <PanelSection title="Boot">
             <PanelSectionRow>
               <DropdownItem label="Starts by default"
-                description={st?.firmware_default === "stock" && st?.secure_boot
-                  ? "Valve's boot loader can't start with Secure Boot on, so the Ally skips to the next entry"
-                  : undefined}
                 rgOptions={[
-                  { data: "eac", label: "SteamOS EAC" },
-                  { data: normal, label: "SteamOS" },
-                  ...(own && st?.firmware_default === "stock" ? [{ data: "stock", label: "SteamOS (Valve's boot loader)" }] : []),
+                  { data: "eac", label: "SteamOS + EAC" },
+                  ...(own ? [{ data: "sb", label: "SteamOS (Secure Boot)" }] : []),
+                  { data: "stock", label: "SteamOS" },
                   ...(st?.firmware_default === "other" ? [{ data: "other", label: "Something else" }] : []),
                 ]}
+                description={st?.firmware_default === "stock" && sbOn ? "SteamOS needs Secure Boot off" : undefined}
                 selectedOption={st?.firmware_default ?? "stock"}
                 onChange={async (o) => {
                   if (o.data === "other" || o.data === st?.firmware_default) return;
@@ -475,19 +470,26 @@ function Content() {
                 }} />
             </PanelSectionRow>
             <PanelSectionRow>
-              <ButtonItem layout="below" disabled={st?.booted === "eac"} onClick={() => restartInto("eac", "Restart into SteamOS EAC")}>
-                Restart into SteamOS EAC
+              <ButtonItem layout="below" disabled={st?.booted === "eac"} onClick={() => restartInto("eac", "Restart into SteamOS + EAC")}>
+                Restart into SteamOS + EAC
               </ButtonItem>
             </PanelSectionRow>
+            {own && (
+              <PanelSectionRow>
+                <ButtonItem layout="below" disabled={st?.booted === "sb"} onClick={() => restartInto("sb", "Restart into SteamOS (Secure Boot)")}>
+                  Restart into SteamOS (Secure Boot)
+                </ButtonItem>
+              </PanelSectionRow>
+            )}
             <PanelSectionRow>
-              {normalBlocked ? (
-                <ButtonItem layout="below" description="Needs Secure Boot off: restarts into the BIOS. Your own keys (Advanced) remove this step."
+              {sbOn && !own ? (
+                <ButtonItem layout="below" description="Needs Secure Boot off; opens the BIOS"
                   onClick={async () => { const r = await bootTo("eac", "bios"); if (!r.ok) showText("Can't restart", r.output); }}>
-                  Restart into SteamOS (via BIOS)
+                  Restart into SteamOS
                 </ButtonItem>
               ) : (
-                <ButtonItem layout="below" disabled={st?.booted === normal || (!own && st?.booted === null)}
-                  onClick={() => restartInto(normal, "Restart into SteamOS")}>
+                <ButtonItem layout="below" disabled={sbOn || st?.booted === null} description={sbOn ? "Needs Secure Boot off" : undefined}
+                  onClick={() => restartInto("stock", "Restart into SteamOS")}>
                   Restart into SteamOS
                 </ButtonItem>
               )}
@@ -500,7 +502,7 @@ function Content() {
         <PanelSection title="Anti-cheat checks">
           <PanelSectionRow>
             <Field label={checks ? `${passCount} of ${checks.length} pass` : "Not checked on this boot"}
-              description={st?.booted === "eac" ? "Epic's published requirements, on this boot" : "Only meaningful on SteamOS EAC"}
+              description={st?.booted === "eac" ? "Epic's published requirements, on this boot" : "Only meaningful on SteamOS + EAC"}
               onActivate={() => setShowChecks(!showChecks)} highlightOnFocus={true} focusable={true} />
           </PanelSectionRow>
           {showChecks && checks?.map((c) => (
@@ -548,7 +550,7 @@ function Content() {
               {n?.key_mode === "factory" && (
                 <PanelSectionRow>
                   <ButtonItem layout="below"
-                    description="Lets plain SteamOS start with Secure Boot on too, so switching never needs the BIOS. Needs one key reset in the BIOS."
+                    description="Adds SteamOS (Secure Boot), so switching never needs the BIOS. Needs one key reset in the BIOS."
                     onClick={async () => {
                       if (await runAction("own-keys", "Use your own Secure Boot keys")) await runAction("setup", "Set up your own keys");
                       refresh();

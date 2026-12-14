@@ -130,13 +130,13 @@ def journey(s=None):
                    "the vendor's and your own keys.")
     if not s["secure_boot"]:
         return nxt("secure-boot", "reboot-bios", "Turn Secure Boot on",
-                   "Restarts into the BIOS. Turn Secure Boot on, save, and it starts SteamOS EAC."
+                   "Restarts into the BIOS. Turn Secure Boot on, save, and it starts SteamOS + EAC."
                    + (" A blue screen asks you to confirm the key (needs a USB keyboard)." if s["mok_pending"] else ""))
     if s["mok_pending"]:
         return nxt("key", "reboot-eac", "Confirm the kernel's key",
-                   "Restart into SteamOS EAC; a blue screen asks for your one-time password (USB keyboard).")
+                   "Restart into SteamOS + EAC; a blue screen asks for your one-time password (USB keyboard).")
     if s["booted"] != "eac":
-        return nxt("play", "reboot-eac", "Restart into SteamOS EAC", "Anti-cheat games only run there.")
+        return nxt("play", "reboot-eac", "Restart into SteamOS + EAC", "Anti-cheat games only run there.")
     if failed:
         return nxt("play", "check", "Something doesn't pass",
                    "Failing: " + ", ".join(c["requirement"] for c in failed))
@@ -181,7 +181,7 @@ def cmd_status(args):
     s = gather_status()
     lines = [
         f"eacsteam {s['version']}  (state in {s['state_dir']})",
-        f"booted entry:    {({'eac': 'SteamOS EAC', 'sb': 'SteamOS (through eacsteam)'}).get(s['booted'], 'SteamOS (Valve boot loader)')}",
+        f"booted entry:    {({'eac': 'SteamOS + EAC', 'sb': 'SteamOS (Secure Boot)'}).get(s['booted'], 'SteamOS')}",
         f"Secure Boot:     {fmt_bool(s['secure_boot'])}" + ("  (Setup Mode)" if s["setup_mode"] else ""),
         f"own SB keys:     {'created' if s['sb_keys_created'] else 'not yet'}",
         f"ESP files:       {'installed' if s['esp_installed'] else 'not installed'} ({s['esp'] or 'ESP not found'})"
@@ -514,7 +514,7 @@ def cmd_default(args):
             if target not in ids:
                 raise Error(f"the boot menu has no '{target}' entry (have: {', '.join(ids) or 'none'})"
                             + ("; the Valve-kernel entry needs your own keys" if target == "sb" else ""))
-            label = {"eac": "SteamOS EAC", "sb": "SteamOS with Valve's kernel"}[target]
+            label = {"eac": "SteamOS + EAC", "sb": "SteamOS (Secure Boot)"}[target]
             if load_config()["DEFAULT_ENTRY"] != target:
                 def menu():
                     save_config_value("DEFAULT_ENTRY", target)
@@ -666,7 +666,7 @@ You run this once. It shows everything it will change, asks, then:
     them to /home and a small folder on the EFI partition, plus a boot entry
   * installs the Epic Games Launcher and Easy Anti-Cheat's service (Epic's standalone setup)
   * asks the firmware to trust the kernel vendor's key: you pick a one-time password
-Then ONE reboot, into the BIOS: turn Secure Boot on, save. The Ally starts "SteamOS EAC";
+Then ONE reboot, into the BIOS: turn Secure Boot on, save. The Ally starts "SteamOS + EAC";
 a blue screen asks you to confirm the key once (needs a USB keyboard for the password).
 After that: Desktop Mode, sign in to the Epic launcher, install Fortnite, play from Game Mode.
 """
@@ -683,7 +683,7 @@ SETUP_STEPS = [
     ("keys", "Secure Boot keys"),
     ("mok", "Kernel key (MOK)"),
     ("secure-boot", "Secure Boot on"),
-    ("checks", "Epic's checks pass on SteamOS EAC"),
+    ("checks", "Epic's checks pass on SteamOS + EAC"),
     ("fortnite", "Fortnite installed"),
 ]
 
@@ -723,7 +723,7 @@ def setup_progress(s=None):
     elif s["mok_enrolled"]:
         add("mok", "done")
     elif s["mok_pending"] or (s["mok_enrolled"] is None and st.get("mok_queued")):
-        add("mok", "waiting", "confirm it on the blue screen at the next SteamOS EAC start")
+        add("mok", "waiting", "confirm it on the blue screen at the next SteamOS + EAC start")
     else:
         add("mok", "todo")
     add("secure-boot", "done" if s["secure_boot"] else "waiting", "" if s["secure_boot"] else "turn it on in the BIOS")
@@ -731,7 +731,7 @@ def setup_progress(s=None):
         bad = [c["requirement"] for c in checks if c["status"] == "fail"]
         add("checks", "failed" if bad else "done", ", ".join(bad))
     else:
-        add("checks", "waiting", "checked by itself on the next SteamOS EAC start")
+        add("checks", "waiting", "checked by itself on the next SteamOS + EAC start")
     add("fortnite", "done" if j["fortnite_dir"] else "todo", "" if j["fortnite_dir"] else
         "Desktop Mode: sign in to Epic, install Fortnite")
     return out
@@ -858,7 +858,7 @@ def _setup(args):
             if known:
                 log("already trusted")
             elif mok.pending():
-                log("already queued: the blue screen appears on the next boot through SteamOS EAC")
+                log("already queued: the blue screen appears on the next boot through SteamOS + EAC")
                 mok_ok = False
             elif known is None and st.get("mok_queued"):
                 # This boot didn't go through shim, so the list can't be read; the request
@@ -896,7 +896,7 @@ def _setup(args):
                 run(["systemctl", "reboot", "--firmware-setup"])
         else:
             print(REBOOT_EAC_HOWTO.format(mok=MOK_STEP if not mok_ok else "", finish=FINISH))
-            if not args.no_reboot and confirm("Reboot into SteamOS EAC now?", args.yes):
+            if not args.no_reboot and confirm("Reboot into SteamOS + EAC now?", args.yes):
                 run(["systemctl", "reboot"])
 
 
@@ -920,7 +920,7 @@ def setup_preview(cfg):
         lines.append("  * backs up your Secure Boot keys and offers to restart into the BIOS, where you clear\n"
                      "    the factory keys once; run setup again afterwards and it enrolls the new ones")
     else:
-        lines.append("  * sets the next boot to SteamOS EAC and offers to reboot "
+        lines.append("  * sets the next boot to SteamOS + EAC and offers to reboot "
                      + ("into the BIOS, where you turn Secure Boot on" if not sb["secure_boot"] else "now"))
     return "\n".join(lines)
 
@@ -942,15 +942,15 @@ REBOOT_BIOS_HOWTO = """
 Last part: one reboot, into the BIOS.
   * The BIOS opens by itself (if not: power off, hold Volume Down + Power).
   * Security > Secure Boot > Secure Boot: Enabled. Save and exit (F10).
-  * It then starts SteamOS EAC.{mok}
+  * It then starts SteamOS + EAC.{mok}
   * If the Ally shows a Secure Boot error or doesn't start after that: hold Volume Down + Power,
-    open the Boot Menu and pick "SteamOS EAC". (Stock SteamOS can't start with Secure Boot on;
+    open the Boot Menu and pick "SteamOS + EAC". (Stock SteamOS can't start with Secure Boot on;
     turn Secure Boot off again whenever you want it back.)
-Once SteamOS EAC is up, eacsteam checks everything by itself. Then:
+Once SteamOS + EAC is up, eacsteam checks everything by itself. Then:
 """ + "{finish}"
 
 REBOOT_EAC_HOWTO = """
-Last part: reboot into SteamOS EAC.{mok}
+Last part: reboot into SteamOS + EAC.{mok}
 Once it's up, eacsteam checks everything by itself. Then:
 """ + "{finish}"
 
@@ -959,7 +959,7 @@ FINISH = """
      (it uses the web browser, which Game Mode doesn't have; it remembers you afterwards).
   2. Install Fortnite there, and add it to Steam (the launcher's own option, or the Decky
      plugin's "Add launcher and Fortnite to Steam").
-  3. Back to Game Mode and play Fortnite from your library, on SteamOS EAC.
+  3. Back to Game Mode and play Fortnite from your library, on SteamOS + EAC.
   `eacsteam status` / `eacsteam check` (or the Decky plugin) show whether everything passed.
 """
 

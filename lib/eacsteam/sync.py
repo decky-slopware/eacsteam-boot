@@ -199,7 +199,7 @@ def plan_entries(cfg, st, info, boot_uuid, boot_rel, check_esp=True):
         kdir_rel = f"{boot_rel}/{esp_kernel_rel(k['id'])}"
         entries.append({
             "id": "eac" if k["id"] == active else f"eac-{k['id']}",
-            "title": f"SteamOS EAC - {k['title']} (image {slot})",
+            "title": "SteamOS + EAC" if k["id"] == active else f"SteamOS + EAC ({k['title']})",
             "kernel_fs_uuid": boot_uuid,
             "kernel": f"{kdir_rel}/vmlinuz",
             "args": args,
@@ -211,7 +211,7 @@ def plan_entries(cfg, st, info, boot_uuid, boot_rel, check_esp=True):
         rel = f"{boot_rel}/sb/{os.path.basename(signed)}"
         entries.insert(1 if cfg["DEFAULT_ENTRY"] != "sb" else 0, {
             "id": "sb",
-            "title": f"SteamOS (image {slot})",
+            "title": "SteamOS (Secure Boot)",
             "kernel_fs_uuid": boot_uuid,
             "kernel": rel,
             "args": bootcfg.sb_args(info["args"]),

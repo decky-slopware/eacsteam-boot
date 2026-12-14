@@ -26,7 +26,7 @@ start.
 
 ```
 firmware ──► SteamOS (stock entry, untouched)
-        └──► "SteamOS EAC": Fedora shim (Microsoft-signed) ► Fedora grub (signed by Fedora)
+        └──► "SteamOS + EAC": Fedora shim (Microsoft-signed) ► Fedora grub (signed by Fedora)
                  ► menu in EFI/eacsteam/ ► signed kernel (Bazzite or CachyOS EAC) + SteamOS's own initramfs
                  ► the same SteamOS root filesystem, the A/B image SteamOS has selected
 ```
@@ -51,7 +51,7 @@ firmware ──► SteamOS (stock entry, untouched)
   `default stock` puts SteamOS first again.
 * **Optional: your own Secure Boot keys.** With the factory keys, stock SteamOS needs Secure Boot
   off. With your own keys, eacsteam signs a copy of Valve's kernel after every SteamOS update and
-  adds a plain "SteamOS" entry, so you switch from the plugin with Secure Boot
+  adds "SteamOS (Secure Boot)", so you switch from the plugin with Secure Boot
   always on (`sudo eacsteam sb use-own-keys --apply`, or the plugin's Advanced section).
 
 ### Kernels
@@ -90,9 +90,9 @@ One setup run does everything that doesn't need a reboot: boot files and boot en
 Games Launcher, Easy Anti-Cheat's service, and the kernel vendor's key request (you choose a
 one-time password). Then **one reboot, into the BIOS**:
 
-1. Turn **Secure Boot** on, save and exit. The Ally starts SteamOS EAC.
+1. Turn **Secure Boot** on, save and exit. The Ally starts SteamOS + EAC.
 2. A blue screen asks you to confirm the key. It has no on-screen keyboard: plug in a USB keyboard.
-3. On SteamOS EAC, eacsteam checks Epic's requirements by itself.
+3. On SteamOS + EAC, eacsteam checks Epic's requirements by itself.
 4. **Desktop Mode**: start Epic Games Launcher, sign in (it needs a browser, which Game Mode
    doesn't have), install Fortnite.
 5. Back to **Game Mode**: Play Fortnite from the plugin or your library.
@@ -113,16 +113,15 @@ Running setup again is always safe: it picks up wherever things are.
      where you *Clear Secure Boot keys* once. Back in SteamOS it enrolls Microsoft's keys, ASUS's own
      certs and yours (db, KEK, PK last) and restores the revocation list (dbx). Valve's kernel then
      gets signed, so you switch normal/EAC from eacsteam's menu with Secure Boot always on.
-4. **Secure Boot on**: in the same BIOS menu, set Secure Boot to Enabled, then boot "SteamOS EAC".
+4. **Secure Boot on**: in the same BIOS menu, set Secure Boot to Enabled, then boot "SteamOS + EAC".
 
 ## Entries
 
-* **SteamOS EAC**: SteamOS on Bazzite's signed kernel. Anti-cheat games run here.
-* **SteamOS**: plain SteamOS on Valve's own kernel. With your own keys eacsteam starts it through its
-  signed path, so it works with Secure Boot on; with the factory keys it's Valve's own boot entry,
-  which needs Secure Boot off.
+* **SteamOS + EAC**: SteamOS on Bazzite's signed kernel, Secure Boot on. Anti-cheat games run here.
+* **SteamOS (Secure Boot)**: SteamOS on Valve's kernel, signed with your own key. Only with own keys.
+* **SteamOS**: Valve's own boot entry. Needs Secure Boot off.
 
-Both are the same install: same games, saves and settings.
+All three are the same install: same games, saves and settings.
 
 ## Everyday use
 
@@ -130,9 +129,9 @@ Both are the same install: same games, saves and settings.
 eacsteam status                        # what's installed, how this boot started
 eacsteam check                         # Epic's EAC requirements, one by one
 sudo eacsteam boot eac --reboot        # boot the EAC entry once
-sudo eacsteam boot sb --reboot         # plain SteamOS through eacsteam (own keys), once
+sudo eacsteam boot sb --reboot         # SteamOS (Secure Boot), own keys only, once
 sudo eacsteam boot stock --reboot      # stock SteamOS (only with Secure Boot off)
-sudo eacsteam default eac --apply      # start SteamOS EAC on power-on (default stock: undo)
+sudo eacsteam default eac --apply      # start SteamOS + EAC on power-on (default stock: undo)
 eacsteam kernels list
 sudo eacsteam kernels add cachyos-eac-7.3.7-3 --apply
 sudo eacsteam kernels select cachyos-eac-7.3.7-3 --apply
@@ -151,8 +150,8 @@ everything the CLI does:
 * the **next step** of setup, as one button: set up, restart into the BIOS, restart into SteamOS
   EAC, sign in to Epic, play
 * every change shown as a **dry run first**, then run with **live output**
-* **restart into** SteamOS EAC or plain SteamOS; "Restart and play"
-  starts Fortnite by itself once SteamOS EAC is up
+* **restart into** SteamOS + EAC, SteamOS (Secure Boot) or SteamOS; "Restart and play"
+  starts Fortnite by itself once SteamOS + EAC is up
 * Epic's anti-cheat **checks** for the current boot
 * advanced: EAC kernels, your own Secure Boot keys, key backups, the EAC service, updates (the boot
   files are refreshed right after), undo, removal
@@ -205,7 +204,7 @@ notices a new version.
 * **ESP backup**: the whole ESP is saved to `/home/.eacsteam/backup/esp-*.tar` before the first
   write.
 * **With Secure Boot on, the stock "SteamOS" entry won't start** (Valve's loader isn't signed).
-  Turn Secure Boot off, or use your own keys for eacsteam's plain "SteamOS" entry.
+  Turn Secure Boot off, or use your own keys for "SteamOS (Secure Boot)".
 * **Not for the Steam Deck.** Its firmware only half supports Secure Boot and the MOK step can
   leave SteamOS unable to start; setup and the installer refuse to run there.
 
