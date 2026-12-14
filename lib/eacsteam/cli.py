@@ -771,7 +771,7 @@ def setup_preview(cfg):
         lines.append("  * keeps the factory Secure Boot keys (their Microsoft UEFI CA trusts Fedora's shim)")
     else:
         lines.append("  * creates your own Secure Boot keys and enrolls them (db, KEK, PK last; needs Setup Mode)")
-    if trust == "mok":
+    if trust == "mok" and active_mok_enrolled(cfg, load_state()) is not True:
         lines.append(f"  * queues the kernel vendor's key ({kid.split('-')[0]}) for the blue MokManager screen:\n"
                      "    you pick a one-time password now and type it there once")
     lines.append("  * sets the next boot to SteamOS EAC and offers to reboot "
