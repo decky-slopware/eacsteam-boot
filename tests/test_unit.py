@@ -559,3 +559,27 @@ class SbEntryWanted(unittest.TestCase):
                 mock.patch.object(sync, "owner_db_enrolled", return_value=True):
             self.assertTrue(sync.sb_entry_wanted(cfg))
             self.assertFalse(sync.sb_entry_wanted({"SB_ENTRY": "no"}))
+
+
+class PlayPreflight(unittest.TestCase):
+    def run_with(self, booted="eac", launcher=True, eac_inst=True, auth=True, fortnite="/x", failing=()):
+        from unittest import mock
+        from eacsteam import play
+        with mock.patch.object(play.mounts, "booted_entry", return_value=booted), \
+                mock.patch.object(play.epic, "status", return_value={"installed": launcher}), \
+                mock.patch.object(play.eac, "installed", return_value=eac_inst), \
+                mock.patch.object(play.os, "access", return_value=True), \
+                mock.patch.object(play.eac, "user_authorized", return_value=auth), \
+                mock.patch.object(play.epic, "fortnite_dir", return_value=fortnite), \
+                mock.patch.object(play, "_last_checks", return_value=list(failing)):
+            p = play.preflight()
+        return p and p["code"]
+
+    def test_codes(self):
+        self.assertIsNone(self.run_with())
+        self.assertEqual(self.run_with(booted="sb"), "not-eac")
+        self.assertEqual(self.run_with(launcher=False), "no-launcher")
+        self.assertEqual(self.run_with(eac_inst=False), "no-anticheat")
+        self.assertEqual(self.run_with(auth=False), "no-anticheat")
+        self.assertEqual(self.run_with(fortnite=None), "no-fortnite")
+        self.assertEqual(self.run_with(failing=["TPM 2.0"]), "checks-failed")

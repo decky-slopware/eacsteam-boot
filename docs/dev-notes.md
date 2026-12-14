@@ -364,6 +364,15 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   (removed on install if ours); egl.sh starts ksecretd/kwalletd* only when nothing owns
   org.freedesktop.secrets, runs the launcher (no exec), then kills the wallet it started.
   Tested with stand-ins; not yet on the device.
+- 0.3.0: Fortnite shortcut = STATE/bin/eacsteam `play` (play.py preflight: on eac entry, launcher,
+  EAC service + user, Fortnite dir, last checks; then exec egl.sh -minimized URI). Refusal → JSON
+  in $XDG_RUNTIME_DIR/eacsteam-play.json; plugin listens to AppLifetime notifications for the
+  shortcut and shows the reason + fix (restart and play / Desktop / open QAM Decky tab). Only the
+  Fortnite shortcut is made (launcher stays in Desktop Mode's menu); the old launcher shortcut is
+  removed, the existing Fortnite one updated in place (keeps its id and artwork). Artwork
+  (config/artwork.json, SteamGridDB URLs, applied only to new shortcuts): URLs still empty.
+  Maintainer's current Fortnite art (SGDB game 36136): sha256 portrait 4db4f973…, wide 42780242…,
+  hero dc2d7c26…, logo 77b0615b…, icon 0e4b6ee4…; logo BottomLeft 50%/31%.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

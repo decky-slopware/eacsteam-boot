@@ -58,7 +58,7 @@ export interface View {
   failedRun: string | null;
   summary: string;
   failing: CheckRow[];
-  play: "play" | "restart-and-play" | "sign-in" | null;
+  play: "play" | "restart-and-play" | "sign-in" | "add-shortcut" | null;
   bootUpdate: boolean;
   restart: { id: Entry; label: string; viaBios: boolean }[];
   defaults: { id: string; label: string }[];
@@ -70,7 +70,8 @@ export function running(st: Status): Entry {
   return st.booted === "eac" ? "eac" : st.booted === "sb" ? "sb" : "stock";
 }
 
-export function panelView(st: Status | null): View {
+/** hasShortcut: whether Steam has eacsteam's Fortnite shortcut (only the frontend knows). */
+export function panelView(st: Status | null, opts: { hasShortcut?: boolean } = {}): View {
   const empty: View = {
     mode: "error", running: "stock", steps: [], next: null, failedRun: null, summary: "", failing: [],
     play: null, bootUpdate: false, restart: [], defaults: [], defaultSelected: "stock", showMore: false,
@@ -117,7 +118,8 @@ export function panelView(st: Status | null): View {
     failedRun: st.setup_failed?.error ?? null,
     summary,
     failing,
-    play: !setupDone ? null : !n.fortnite_dir ? "sign-in" : cur === "eac" ? "play" : "restart-and-play",
+    play: !setupDone ? null : !n.fortnite_dir ? "sign-in" : opts.hasShortcut === false ? "add-shortcut"
+      : cur === "eac" ? "play" : "restart-and-play",
     bootUpdate: installed && st.boot_update_needed,
     restart,
     defaults,

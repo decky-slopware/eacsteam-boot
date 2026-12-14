@@ -4,6 +4,8 @@ import {
   DropdownItem,
   Field,
   ModalRoot,
+  Navigation,
+  QuickAccessTab,
   PanelSection,
   PanelSectionRow,
   ProgressBar,
@@ -190,15 +192,44 @@ declare const appStore: any;
 const SHORTCUT_KEY = "eacsteam.shortcuts";
 const LAUNCH_KEY = "eacsteam.launchAfterBoot";
 
+const playResult = callable<[], { ok: boolean; code?: string; message?: string; time: number } | null>("play_result");
+const artwork = callable<[], { images: { asset: number; data: string; type: "png" | "jpg" }[]; logo_position: object | null }>("artwork");
+
 function knownShortcuts(): Record<string, number> {
   try { return JSON.parse(localStorage.getItem(SHORTCUT_KEY) ?? "{}"); } catch { return {}; }
 }
 
+function shortcutExists(id: number | undefined) {
+  return !!id && !!appStore?.GetAppOverviewByAppID?.(id);
+}
+
+function fortniteShortcut(): number | null {
+  const id = knownShortcuts()["Fortnite"];
+  return shortcutExists(id) ? id : null;
+}
+
+async function applyArtwork(id: number) {
+  const art = await artwork();
+  for (const img of art.images) await SteamClient.Apps.SetCustomArtworkForApp(id, img.data, img.type, img.asset);
+  if (art.images.length && art.logo_position) {
+    await SteamClient.Apps.SetCustomLogoPositionForApp(id, JSON.stringify({ nVersion: 1, logoPosition: art.logo_position }));
+  }
+}
+
+/** Make the shortcuts match `specs` (just Fortnite now). Existing ones are updated in place, so
+ * their artwork stays; shortcuts this plugin made earlier and no longer wants are removed. */
 async function ensureShortcuts(specs: EpicStatus["shortcuts"]): Promise<Record<string, number>> {
   const known = knownShortcuts();
+  for (const [name, id] of Object.entries(known)) {
+    if (!specs.some((s) => s.name === name)) {
+      if (shortcutExists(id)) SteamClient.Apps.RemoveShortcut(id);
+      delete known[name];
+    }
+  }
   for (const s of specs) {
-    if (known[s.name] && appStore?.GetAppOverviewByAppID?.(known[s.name])) {
-      // older versions used other launch options (e.g. no -minimized)
+    if (shortcutExists(known[s.name])) {
+      SteamClient.Apps.SetShortcutExe(known[s.name], s.exe);
+      SteamClient.Apps.SetShortcutStartDir(known[s.name], s.start_dir);
       SteamClient.Apps.SetShortcutLaunchOptions(known[s.name], s.launch_options);
       continue;
     }
@@ -206,6 +237,7 @@ async function ensureShortcuts(specs: EpicStatus["shortcuts"]): Promise<Record<s
     SteamClient.Apps.SetShortcutName(id, s.name);
     SteamClient.Apps.SetShortcutLaunchOptions(id, s.launch_options);
     known[s.name] = id;
+    try { await applyArtwork(id); } catch { /* cosmetic */ }
   }
   localStorage.setItem(SHORTCUT_KEY, JSON.stringify(known));
   return known;
@@ -215,11 +247,32 @@ function runShortcut(appid: number) {
   SteamClient.Apps.RunGame(((BigInt(appid) << 32n) | 0x02000000n).toString(), "", -1, 100);
 }
 
-async function playFortnite() {
+async function addFortnite() {
   const e = await epicStatus();
-  if (!e.ok || !e.data) { showText("Can't find the launcher", e.error.join(" ")); return; }
-  const ids = await ensureShortcuts(e.data.shortcuts);
-  if (ids["Fortnite"]) runShortcut(ids["Fortnite"]);
+  if (!e.ok || !e.data) { showText("Can't find the launcher", e.error.join(" ")); return null; }
+  return (await ensureShortcuts(e.data.shortcuts))["Fortnite"] ?? null;
+}
+
+async function playFortnite() {
+  const id = await addFortnite();
+  if (id) runShortcut(id);
+}
+
+/** The shortcut ran `eacsteam play` and it refused: say why and offer the fix. */
+function showPlayProblem(r: { code?: string; message?: string }) {
+  const fix: Record<string, [string, () => void]> = {
+    "not-eac": ["Restart and play", () => {
+      localStorage.setItem(LAUNCH_KEY, String(Date.now()));
+      bootTo("eac", "reboot");
+    }],
+    "no-fortnite": ["Switch to Desktop", () => { switchDesktop(); }],
+  };
+  const [label, run] = fix[r.code ?? ""] ?? ["Open eacsteam", () => Navigation.OpenQuickAccessMenu(QuickAccessTab.Decky)];
+  showModal(
+    <ConfirmModal strTitle="Fortnite didn't start" strOKButtonText={label} strCancelButtonText="Close" onOK={run}>
+      {r.message}
+    </ConfirmModal>,
+  );
 }
 
 // --- panel -----------------------------------------------------------------------------------------
@@ -286,7 +339,8 @@ function Content() {
   }, [more]);
 
   const n = st?.next;
-  const v = panelView(st ? { ...st, last_check: checks ? { time: 0, results: checks } : st.last_check } : null);
+  const [hasShortcut, setHasShortcut] = useState(() => fortniteShortcut() !== null);
+  const v = panelView(st ? { ...st, last_check: checks ? { time: 0, results: checks } : st.last_check } : null, { hasShortcut });
 
   const restart = async (target: string, play = false) => {
     if (play) localStorage.setItem(LAUNCH_KEY, String(Date.now()));
@@ -435,6 +489,11 @@ function Content() {
           <PanelSectionRow>
             {v.play === "sign-in" ? (
               <Btn layout="below" onClick={signIn}>Sign in to Epic and install Fortnite</Btn>
+            ) : v.play === "add-shortcut" ? (
+              <Btn layout="below" description="Adds a Fortnite shortcut to your library"
+                onClick={async () => { if (await addFortnite()) { setHasShortcut(true); setNote("Fortnite is in your library"); } }}>
+                Add Fortnite to Steam
+              </Btn>
             ) : v.play === "play" ? (
               <Btn layout="below" onClick={playFortnite}>Play Fortnite</Btn>
             ) : (
@@ -529,11 +588,8 @@ function Content() {
           <PanelSection title="Epic and anti-cheat">
             <PanelSectionRow>
               <Btn layout="below" onClick={async () => {
-                const e = await epicStatus();
-                if (!e.ok || !e.data?.installed) { showText("The launcher isn't installed", e.error.join(" ")); return; }
-                await ensureShortcuts(e.data.shortcuts);
-                setNote("Launcher and Fortnite are in your library");
-              }}>Add launcher and Fortnite to Steam</Btn>
+                if (await addFortnite()) { setHasShortcut(true); setNote("Fortnite shortcut is up to date"); }
+              }}>Add or fix the Fortnite shortcut</Btn>
             </PanelSectionRow>
             <PanelSectionRow>
               <Btn layout="below" onClick={() => act("epic-update", "Download the Epic launcher again")}>Download launcher again</Btn>
@@ -580,10 +636,19 @@ function Content() {
   );
 }
 
-export default definePlugin(() => ({
-  name: "eacsteam",
-  titleView: <div className={staticClasses.Title}>eacsteam</div>,
-  content: <Content />,
-  icon: <FaShieldAlt />,
-  onDismount() {},
-}));
+export default definePlugin(() => {
+  // the Fortnite shortcut runs `eacsteam play`; when it exits without starting the game, say why
+  const lifetime = SteamClient.GameSessions.RegisterForAppLifetimeNotifications(
+    async (n: { unAppID: number; bRunning: boolean }) => {
+      if (n.bRunning || n.unAppID !== fortniteShortcut()) return;
+      const r = await playResult();
+      if (r && !r.ok) showPlayProblem(r);
+    });
+  return {
+    name: "eacsteam",
+    titleView: <div className={staticClasses.Title}>eacsteam</div>,
+    content: <Content />,
+    icon: <FaShieldAlt />,
+    onDismount() { lifetime?.unregister?.(); },
+  };
+});

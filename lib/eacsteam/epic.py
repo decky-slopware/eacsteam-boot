@@ -22,7 +22,7 @@ import shutil
 import time
 import urllib.request
 
-from .common import Error, atomic_write, log, run, sha256_file, warn
+from .common import STATE, Error, atomic_write, log, run, sha256_file, warn
 
 EGL_URL = ("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/"
            "EpicGamesLauncher-x86_64.AppImage")
@@ -127,11 +127,11 @@ def fortnite_dir(p=None):
 def shortcut_specs(p=None):
     """What the Decky frontend passes to SteamClient.Apps.AddShortcut."""
     p = p or paths()
+    # Fortnite only: the launcher needs Desktop Mode to sign in, and is in its app menu there.
+    # The shortcut runs `eacsteam play`, which checks the setup before starting anything.
     return [
-        {"name": "Epic Games Launcher", "exe": p["wrapper"], "start_dir": os.path.dirname(p["wrapper"]),
-         "launch_options": ""},
-        {"name": "Fortnite", "exe": p["wrapper"], "start_dir": os.path.dirname(p["wrapper"]),
-         "launch_options": f"{START_MINIMIZED} '{FORTNITE_URI}'"},
+        {"name": "Fortnite", "exe": os.path.join(STATE, "bin", "eacsteam"), "start_dir": p["home"],
+         "launch_options": "play"},
     ]
 
 

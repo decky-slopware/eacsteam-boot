@@ -120,3 +120,9 @@ test("Steam Deck: only the warning", () => {
 test("no status: error, nothing else", () => {
   assert.equal(panelView(null).mode, "error");
 });
+
+test("Fortnite installed but no shortcut: offer to add it", () => {
+  assert.equal(panelView(like({ booted: "eac" }), { hasShortcut: false }).play, "add-shortcut");
+  assert.equal(panelView(like({ booted: "eac" }), { hasShortcut: true }).play, "play");
+  assert.equal(panelView(like({ booted: "eac" }, { fortnite_dir: null }), { hasShortcut: false }).play, "sign-in");
+});

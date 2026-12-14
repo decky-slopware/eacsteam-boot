@@ -170,6 +170,15 @@ def active_mok_enrolled(cfg, st):
         return None
 
 
+def cmd_play(args):
+    from . import play
+    if args.check:
+        problem = play.preflight()
+        out(args, problem or {"ok": True}, problem["message"] if problem else "ready")
+        return 1 if problem else 0
+    play.play()
+
+
 def cmd_switch_desktop(args):
     """Game Mode -> Desktop Mode, as the session's user."""
     require_root()
@@ -1024,7 +1033,7 @@ def build_parser():
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("-q", "--quiet", action="store_true")
-    visible = ["setup", "status", "check", "restart", "default", "update", "repair", "uninstall",
+    visible = ["setup", "status", "check", "play", "restart", "default", "update", "repair", "uninstall",
                "kernel", "keys", "anticheat", "launcher", "desktop"]
     sub = p.add_subparsers(dest="cmd", required=True, metavar="{" + ",".join(visible) + "}")
 
@@ -1082,6 +1091,8 @@ def build_parser():
                     choices=["status", "install", "update", "remove", "uninstall"])
     sp.add_argument("--keep-appimage", action="store_true")
     add("desktop", cmd_switch_desktop, "switch Game Mode to Desktop Mode")
+    sp = add("play", cmd_play, "start Fortnite (what its Steam shortcut runs)")
+    sp.add_argument("--check", action="store_true", help="only say whether it can start")
 
     # internal: setup, units and the plugin use these
     sp = add("install", cmd_install, apply=True)

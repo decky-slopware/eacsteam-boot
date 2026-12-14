@@ -167,6 +167,39 @@ class Task:
 TASKS = {}
 
 
+ART_TYPES = {"portrait": 0, "hero": 1, "logo": 2, "wide": 3, "icon": 4}  # Steam's custom artwork asset types
+
+
+def _artwork_config():
+    for root in (os.path.join(STATE, "app", "current"), os.path.join(decky.DECKY_PLUGIN_DIR, "eacsteam")):
+        try:
+            with open(os.path.join(root, "config", "artwork.json")) as f:
+                return json.load(f)["fortnite"]
+        except (OSError, ValueError, KeyError):
+            continue
+    return {}
+
+
+def _fetch_image(url):
+    import base64
+    import hashlib
+    import urllib.request
+    cache = os.path.join(STATE, "cache", "artwork")
+    os.makedirs(cache, exist_ok=True)
+    path = os.path.join(cache, hashlib.sha256(url.encode()).hexdigest())
+    if not os.path.exists(path):
+        req = urllib.request.Request(url, headers={"User-Agent": "eacsteam"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = r.read(32 << 20)
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    with open(path, "rb") as f:
+        data = f.read()
+    kind = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "jpg" if data[:2] == b"\xff\xd8" else None
+    return (base64.b64encode(data).decode(), kind) if kind else None
+
+
 class Plugin:
     async def status(self):
         return await run_json("status")
@@ -203,6 +236,36 @@ class Plugin:
         if entry not in ("eac", "sb", "stock"):
             return {"ok": False, "output": "unknown entry"}
         return text(await run("default", {"sb": "secure", "stock": "steamos"}.get(entry, entry), "--apply"))
+
+    async def play_result(self):
+        """What the last `eacsteam play` (the Fortnite shortcut) said, if it ran in the last 2 minutes."""
+        import glob
+        files = sorted(glob.glob("/run/user/*/eacsteam-play.json"), key=os.path.getmtime)
+        if not files:
+            return None
+        try:
+            with open(files[-1]) as f:
+                r = json.load(f)
+        except (OSError, ValueError):
+            return None
+        return r if time.time() - r.get("time", 0) < 120 else None
+
+    async def artwork(self):
+        """Fortnite's artwork as base64, for SteamClient.Apps.SetCustomArtworkForApp."""
+        cfg = _artwork_config()
+        out = {"images": [], "logo_position": cfg.get("logo_position")}
+        for slot, asset in ART_TYPES.items():
+            url = cfg.get(slot)
+            if not url:
+                continue
+            try:
+                img = await asyncio.get_event_loop().run_in_executor(None, _fetch_image, url)
+            except Exception as e:  # artwork is cosmetic: skip a slot that fails
+                decky.logger.warning("artwork %s: %s", slot, e)
+                continue
+            if img:
+                out["images"].append({"asset": asset, "data": img[0], "type": img[1]})
+        return out
 
     async def switch_desktop(self):
         return text(await run("desktop"))
