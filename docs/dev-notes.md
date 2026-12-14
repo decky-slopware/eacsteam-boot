@@ -336,6 +336,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
 - Owner enrollment on the device: db OK, then "sbctl refused to enroll KEK: file is immutable".
   efivarfs sets FS_IMMUTABLE_FL on vars it creates; sbctl's CheckImmutable scans all key vars
   before every partial step. Fix: `--ignore-immutable` + chattr -i on the var being written.
+- **Owner keys enrolled on the Ally X (2026-12-14)**: db = owner + 5 MS + ASUSTeK Notebook SW Key;
+  KEK = owner + 2 MS + ASUS KEK; PK = owner; dbx 495 entries restored (AUTH_2 empty-sig write
+  in Setup Mode WORKS on ASUS/AMI). Quirk: SetupMode stays 1 after the PK write until the next
+  reset (AMI), so the post-PK "still Setup Mode" check was wrong → now checks the PK var holds
+  our cert (secureboot.pk_is_ours) and says it applies at the next restart.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

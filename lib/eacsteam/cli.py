@@ -87,7 +87,8 @@ def journey(s=None):
     failed = [c for c in checks if c["status"] == "fail"]
     steps = {
         "install": installed,
-        "key": installed and (mode == "factory" or (bool(sbs.get("owner_db_enrolled")) and not s["setup_mode"])) and
+        "key": installed and (mode == "factory" or (bool(sbs.get("owner_db_enrolled")) and
+                                                    (not s["setup_mode"] or bool(sbs.get("owner_pk_enrolled"))))) and
                (trust != "mok" or bool(s["mok_enrolled"]) or (s["mok_enrolled"] is None and bool(st.get("mok_queued"))
                                                                and not s["mok_pending"])),
         "secure-boot": bool(s["secure_boot"]),
@@ -112,6 +113,10 @@ def journey(s=None):
         return nxt("install", "repair", "Update the boot files",
                    f"eacsteam is now {s['version']}. Refresh its boot files and menu to match "
                    "(a dry run shows exactly what changes).")
+    if s["setup_mode"] and sbs.get("owner_pk_enrolled"):
+        return nxt("secure-boot", "reboot-bios", "Turn Secure Boot on",
+                   "Your keys are enrolled; the firmware applies them at the next restart. Restarts into the "
+                   "BIOS: turn Secure Boot on, save.")
     if s["setup_mode"] and (mode == "owner" or sbs.get("owner_db_enrolled")):
         return nxt("key", "setup", "Finish enrolling your keys",
                    "The firmware is still in Setup Mode (everything boots). Run setup again to enroll "
@@ -714,7 +719,7 @@ def cmd_setup(args):
             step("Your own Secure Boot keys")
             secureboot.create_keys(acts)
             sync.sync()  # adds the Secure Boot entry for the Valve kernel now that keys exist
-            if not (sb["owner_db_enrolled"] and not sb["setup_mode"]):
+            if not (sb["owner_db_enrolled"] and (not sb["setup_mode"] or sb["owner_pk_enrolled"])):
                 if not sb["setup_mode"]:
                     secureboot.backup_vars(force=True)
                     print(SETUP_MODE_HOWTO)

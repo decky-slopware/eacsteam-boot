@@ -79,6 +79,7 @@ def status():
     owner = owner_db_cert()
     db_certs = efi.certs_in(efi.efivar_data("db", efi.EFI_IMAGE_SECURITY_DB))
     out["owner_db_enrolled"] = bool(owner and owner in db_certs)
+    out["owner_pk_enrolled"] = pk_is_ours()
     out["cachyos_ca_enrolled"] = any("CachyOS EAC CA" == efi.common_name(c) for c in db_certs)
     return out
 
@@ -111,6 +112,24 @@ def key_mode(cfg, kernel_trust, sb=None):
                         "start Fedora's shim with Secure Boot on (use SB_KEYS=owner)")
         return "factory"
     return "owner"
+
+
+def pk_is_ours():
+    k = os.path.join(sbctl_dir(), "keys", "PK", "PK.pem")
+    try:
+        import base64
+        import re
+        pem = open(k).read()
+        der = base64.b64decode("".join(re.search(r"-----BEGIN CERTIFICATE-----(.*?)-----END", pem, re.S).group(1).split()))
+    except (OSError, AttributeError, ValueError):
+        return False
+    return der in efi.certs_in(efi.efivar_data("PK"))
+
+
+def owner_keys_enrolled():
+    """Owner PK in place and our cert in db. True even before ASUS firmware leaves Setup Mode."""
+    return pk_is_ours() and bool(owner_db_cert() and owner_db_cert() in efi.certs_in(
+        efi.efivar_data("db", efi.EFI_IMAGE_SECURITY_DB)))
 
 
 def owner_db_cert():
@@ -437,11 +456,14 @@ def enroll(actions, with_cachyos_ca=False, assume_yes=False, keep_vendor=True):
         raise Error("stopped before the PK; the firmware stays in Setup Mode (everything boots)")
     actions.do("enroll PK", enroll_part, "PK")
     if actions.apply:
-        after = efi.secure_boot_state()
-        if after["setup_mode"]:
-            raise Error("the firmware still reports Setup Mode after enrolling the PK; nothing is enforced. "
-                        "Check the BIOS, then run `eacsteam sb status`.")
-        log("keys enrolled. Next: enable Secure Boot in the BIOS, then run `eacsteam setup` again.")
+        if not pk_is_ours():
+            raise Error("the PK didn't end up in the firmware; it's still in Setup Mode, so everything boots. "
+                        "Run setup again.")
+        if efi.secure_boot_state()["setup_mode"]:
+            # ASUS (AMI) firmware flips SetupMode only at the next reset
+            log("keys enrolled; this firmware leaves Setup Mode at the next restart")
+        else:
+            log("keys enrolled")
 
 
 def _copy(src, dst):
