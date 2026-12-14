@@ -389,6 +389,15 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   it. Fix (0.3.4): keep the wallet until no `usr/bin/EpicGamesLauncher` process is left.
   KWallet timing in Game Mode: ksecretd owns org.freedesktop.secrets after ~60 ms, default
   collection (kdewallet) after ~70 ms; ksecretd aborts without DISPLAY (fine under Steam).
+- Launcher window in Game Mode: EGL logs `start-minimized, staying hidden` (works), but gamescope
+  has no minimize and shows the app's newest window, so Steam stayed on the launcher. Game Mode
+  env: XDG_CURRENT_DESKTOP=gamescope, DISPLAY=:0, GAMESCOPE_WAYLAND_DISPLAY=gamescope-0.
+  Fix (0.3.5, maintainer's rule): eglwatch.py, started by egl.sh in Game Mode only, unmaps the
+  launcher's X windows (xdotool, by pid) while Fortnite has a visible window OR the launcher's
+  newest log event says hidden (ReadyStayedHidden/StartHiddenLinkActivation vs
+  ReadyRevealed/HiddenStartRevealed/Foreground.Presented); maps them back when the launcher
+  reveals itself and Fortnite has no window. Fortnite window = xdotool classname/name match
+  (UNVERIFIED which one matches on the device).
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

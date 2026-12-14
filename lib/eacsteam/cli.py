@@ -179,6 +179,11 @@ def cmd_play(args):
     play.play()
 
 
+def cmd_egl_watch(args):
+    from . import eglwatch
+    eglwatch.watch()
+
+
 def cmd_switch_desktop(args):
     """Game Mode -> Desktop Mode, as the session's user."""
     require_root()
@@ -1104,6 +1109,7 @@ def build_parser():
     add("eac-boot-early", cmd_eac_boot_early)
     add("eac-boot-setup", cmd_eac_boot_setup)
     add("boot-done", cmd_boot_done)
+    add("egl-watch", cmd_egl_watch)
     return p
 
 

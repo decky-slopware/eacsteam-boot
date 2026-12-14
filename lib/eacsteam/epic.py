@@ -159,6 +159,7 @@ SECRET_SERVICE_BINS = ("ksecretd", "kwalletd6", "kwalletd5")
 def wrapper_script(p):
     tmp, app = shlex.quote(p["tmp"]), shlex.quote(p["appimage"])
     bins = " ".join(SECRET_SERVICE_BINS)
+    watch = shlex.quote(os.path.join(STATE, "bin", "eacsteam"))
     return f"""#!/bin/bash
 # Written by eacsteam. Starts the Epic Games Launcher AppImage.
 # TMPDIR is on the same filesystem as the AppImage so its self-updater can replace it.
@@ -180,6 +181,10 @@ if ! busctl --user status org.freedesktop.secrets >/dev/null 2>&1; then
       break
     fi
   done
+fi
+# Game Mode can't minimize: keep the launcher's window off screen while it's meant to be hidden
+if [ "$XDG_CURRENT_DESKTOP" = gamescope ] && [ -x {watch} ]; then
+  {watch} egl-watch >/dev/null 2>&1 &
 fi
 "$APP" "$@"
 rc=$?

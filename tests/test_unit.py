@@ -594,3 +594,37 @@ class UpdateOrder(unittest.TestCase):
         self.assertTrue(u.is_newer("0.10.0", "0.9.9"), "numeric, not string order")
         self.assertTrue(u.is_newer("v1.0.0", "0.3.1"))
         self.assertTrue(u.is_newer("master-abc1234567", "0.3.1"))
+
+
+class EglWatch(unittest.TestCase):
+    # lines from the launcher's logs on the Ally X (2026-12-14)
+    HIDDEN_RUN = """
+INFO eglv2_lib: src/lib.rs:4561: silent or launch link: keeping launcher in the tray until the link needs the window mode=Tray category=App.Startup.StartHiddenLinkActivation reason=link_activation
+INFO eglv2_lib: src/lib.rs:4645: main-window:ready received; start-minimized, staying hidden category=App.Window.ReadyStayedHidden duration_ms=1101
+DEBUG eglv2_lib: src/lib.rs:4628: main-window:ready received again; the window was already handled category=App.Window.ReadyIgnored
+"""
+    SIGN_IN_RUN = """
+INFO eglv2_lib: src/lib.rs:4561: silent or launch link: keeping launcher in the tray until the link needs the window mode=Tray category=App.Startup.StartHiddenLinkActivation reason=link_activation
+INFO eglv2_lib::deep_link::dispatch: src/deep_link/dispatch.rs:920: Deep link needs the window; ending the hidden start timing=AtBootReveal category=DeepLink.HiddenStartRevealed reason=sign_in
+DEBUG eglv2_lib::webview::foreground: src/webview/foreground.rs:208: foreground: presented main was_iconified=false mapped=true server_time=false tray_token=false category=App.Foreground.Presented
+INFO eglv2_lib: src/lib.rs:4674: main-window:ready received; revealing main window category=App.Window.ReadyRevealed duration_ms=2167
+"""
+
+    def test_state_from_log(self):
+        from eacsteam import eglwatch as w
+        self.assertIs(w.launcher_hidden(self.HIDDEN_RUN), True)
+        self.assertIs(w.launcher_hidden(self.SIGN_IN_RUN), False)
+        self.assertIsNone(w.launcher_hidden("Session Start Date: now"))
+
+    def test_hide_rule(self):
+        from eacsteam import eglwatch as w
+        self.assertTrue(w.should_hide(False, True), "launcher thinks it's minimized")
+        self.assertTrue(w.should_hide(True, False), "Fortnite is up, even if the launcher showed itself")
+        self.assertFalse(w.should_hide(False, False), "launcher revealed itself (sign-in, error): keep it visible")
+        self.assertFalse(w.should_hide(False, None), "nothing known yet: leave it alone")
+
+    def test_wrapper_starts_watch_only_in_game_mode(self):
+        from eacsteam import epic
+        text = epic.wrapper_script({"tmp": "/t", "appimage": "/a"})
+        self.assertIn('[ "$XDG_CURRENT_DESKTOP" = gamescope ]', text)
+        self.assertIn("egl-watch", text)
