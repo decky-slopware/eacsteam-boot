@@ -583,3 +583,14 @@ class PlayPreflight(unittest.TestCase):
         self.assertEqual(self.run_with(auth=False), "no-anticheat")
         self.assertEqual(self.run_with(fortnite=None), "no-fortnite")
         self.assertEqual(self.run_with(failing=["TPM 2.0"]), "checks-failed")
+
+
+class UpdateOrder(unittest.TestCase):
+    def test_only_newer(self):
+        from eacsteam import selfupdate as u
+        self.assertFalse(u.is_newer("0.2.1", "0.3.1"), "older release is no update")
+        self.assertFalse(u.is_newer("0.3.1", "0.3.1"))
+        self.assertTrue(u.is_newer("0.3.2", "0.3.1"))
+        self.assertTrue(u.is_newer("0.10.0", "0.9.9"), "numeric, not string order")
+        self.assertTrue(u.is_newer("v1.0.0", "0.3.1"))
+        self.assertTrue(u.is_newer("master-abc1234567", "0.3.1"))

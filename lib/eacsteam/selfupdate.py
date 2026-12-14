@@ -64,10 +64,23 @@ def releases():
     return {"current": cur, "available": out}
 
 
+def version_tuple(v):
+    """'0.3.1' -> (0, 3, 1); anything that isn't a release number sorts lowest."""
+    parts = v.lstrip("v").split("+")[0].split("-")[0].split(".")
+    return tuple(int(x) for x in parts) if all(x.isdigit() for x in parts) else ()
+
+
+def is_newer(latest_version, installed=__version__):
+    if latest_version.startswith("master-"):
+        return True  # a branch tip: no order, offer it unless it's what's installed
+    return version_tuple(latest_version) > version_tuple(installed)
+
+
 def check(channel="stable"):
     info = latest(channel)
-    return {"installed": __version__, "current_release": releases()["current"], **info,
-            "update_available": info["version"] not in (__version__, releases()["current"])}
+    cur = releases()["current"]
+    newer = info["version"] not in (__version__, cur) and is_newer(info["version"])
+    return {"installed": __version__, "current_release": cur, **info, "update_available": newer}
 
 
 def _safe_extract(tar, dest):
