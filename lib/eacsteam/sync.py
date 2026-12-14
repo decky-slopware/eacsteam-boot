@@ -101,15 +101,21 @@ def sb_keys_ready():
     return os.path.exists(os.path.join(STATE, "sbctl", "keys", "db", "db.key"))
 
 
+def owner_db_enrolled():
+    cert = owner_db_cert()
+    return bool(cert and cert in efi.certs_in(efi.efivar_data("db", efi.EFI_IMAGE_SECURITY_DB)))
+
+
 def sb_entry_wanted(cfg):
-    v = cfg.get("SB_ENTRY", "auto")
-    if v == "no":
+    """The Valve-kernel entry, once the owner key is enrolled in db. Before that its signature
+    means nothing to the firmware, so it's left out (setup keeps working towards it)."""
+    if cfg.get("SB_ENTRY", "auto") == "no" or not sb_keys_ready():
         return False
-    if v == "yes":
-        if not sb_keys_ready():
-            raise Error("SB_ENTRY=yes but there are no Secure Boot keys yet: run `eacsteam sb create-keys`")
-        return True
-    return sb_keys_ready()
+    if not owner_db_enrolled():
+        if cfg.get("SB_ENTRY") == "yes":
+            log("the Valve-kernel Secure Boot entry is added once your key is enrolled")
+        return False
+    return True
 
 
 def signed_valve_kernel(info):

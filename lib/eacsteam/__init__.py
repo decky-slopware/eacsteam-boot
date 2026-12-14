@@ -1,3 +1,3 @@
 """eacsteam: a Secure Boot / EAC boot path for stock SteamOS."""
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"

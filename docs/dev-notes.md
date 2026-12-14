@@ -329,6 +329,10 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   0000 SteamOS, 0005 UEFI OS (\EFI\BOOT\BOOTX64.EFI), 0001 eacsteam, 0002 Windows.
 - **2026-12-14: Fortnite works** on the Ally X (EAC entry, SB on, factory keys + ublue MOK,
   standalone EAC service) after the menu got intel_iommu=on + module.sig_enforce=1.
+- Own-keys loop (device, 2026-12-14): `sb use-own-keys` set SB_ENTRY=yes before keys existed;
+  setup's install step syncs the menu first and sync raised "SB_ENTRY=yes but there are no
+  Secure Boot keys yet" every time, so create_keys was never reached (CLI and plugin). Fix
+  (0.2.2): the sb entry is just left out until the owner key is in db.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

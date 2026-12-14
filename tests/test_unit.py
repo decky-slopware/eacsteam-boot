@@ -543,3 +543,19 @@ class FirmwareDefault(unittest.TestCase):
         new, cur = self.order_after("stock", [0, 5, 2, 1])
         self.assertIsNone(new, "already right: nothing written")
         self.assertEqual(cur, "stock")
+
+
+class SbEntryWanted(unittest.TestCase):
+    def test_waits_for_keys_and_enrollment(self):
+        from unittest import mock
+        from eacsteam import sync
+        cfg = {"SB_ENTRY": "yes"}
+        with mock.patch.object(sync, "sb_keys_ready", return_value=False):
+            self.assertFalse(sync.sb_entry_wanted(cfg), "no keys yet: no entry, no error")
+        with mock.patch.object(sync, "sb_keys_ready", return_value=True), \
+                mock.patch.object(sync, "owner_db_enrolled", return_value=False):
+            self.assertFalse(sync.sb_entry_wanted(cfg))
+        with mock.patch.object(sync, "sb_keys_ready", return_value=True), \
+                mock.patch.object(sync, "owner_db_enrolled", return_value=True):
+            self.assertTrue(sync.sb_entry_wanted(cfg))
+            self.assertFalse(sync.sb_entry_wanted({"SB_ENTRY": "no"}))
