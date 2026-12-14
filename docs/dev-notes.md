@@ -376,6 +376,11 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   hero dc2d7c26…, logo 77b0615b…, icon 0e4b6ee4…; logo BottomLeft 50%/31%.
 - **Release v0.3.2** (2026-12-14): install.sh + eacsteam-0.3.2-decky.zip. Pending on the device: the
   Fortnite shortcut through `eacsteam play` (refusal dialog, restart and play, -minimized).
+- OEM logo on the EAC entry: kernel log showed `fbcon: Taking over console` at 2.04 s (built-in
+  efifb/vesafb on the firmware framebuffer, simpledrm already blacklisted) and amdgpu at 6.9 s,
+  so ~5 s black instead of the logo. Bazzite: FB_EFI=y, FB_VESA=y, SYSFB_SIMPLEFB=y,
+  DRM_AMDGPU=m; Valve's initramfs has no amdgpu (built into its kernel). Fix (0.3.3):
+  `video=efifb:off video=vesafb:off` in EAC_COMPAT. UNVERIFIED on screen until the next EAC boot.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

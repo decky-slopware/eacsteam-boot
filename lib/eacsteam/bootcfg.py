@@ -135,9 +135,15 @@ DROP_EXACT = {"iommu=pt", "iommu=off", "amd_iommu=off", "amd_iommu=pt", "intel_i
 #    assumes card0, fails, and Game Mode only starts after a ~5 min timeout. Without
 #    simpledrm, amdgpu is card0 again (the OEM logo stays until amdgpu takes over).
 #    Unknown initcall names are ignored, so this is harmless on kernels without it.
+#  * They also build efifb/vesafb in, while amdgpu is a module that only loads once /home
+#    is mounted (~7 s): fbcon took the firmware framebuffer at 2 s and blanked the OEM logo
+#    until amdgpu. With both off nothing draws before amdgpu, like Valve's kernel (amdgpu
+#    built in). If amdgpu failed there'd be no text console (SSH still works).
 #  * kdumpst-init loads a crash kernel with kexec, which the EAC entry disables.
 EAC_COMPAT = [
     "initcall_blacklist=simpledrm_platform_driver_init",
+    "video=efifb:off",
+    "video=vesafb:off",
     "systemd.mask=kdumpst-init.service",
 ]
 
