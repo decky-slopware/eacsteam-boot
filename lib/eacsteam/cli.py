@@ -707,6 +707,7 @@ def cmd_setup(args):
                     return
                 secureboot.enroll(acts, with_cachyos_ca=(meta["trust"] == "db"), assume_yes=args.yes,
                                   keep_vendor=cfg.get("SB_KEEP_VENDOR_CERTS", "yes") != "no")
+                sync.sync()  # the Valve-kernel entry, now that the key is in db
         else:
             step("Secure Boot keys: keeping the factory keys")
             log("the firmware's db has Microsoft's UEFI CA, which signs Fedora's shim: nothing to enroll")
