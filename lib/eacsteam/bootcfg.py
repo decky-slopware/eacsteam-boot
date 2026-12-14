@@ -89,7 +89,7 @@ def menu(entries, default_id, timeout, boot_rel, boot_uuid):
         out.append("}")
         out.append("")
     out += [
-        "menuentry 'Back to firmware boot menu (stock SteamOS needs Secure Boot off)' --id firmware {",
+        "menuentry 'Back to firmware boot menu' --id firmware {",
         "  exit",
         "}",
         "menuentry 'Firmware setup (BIOS)' --id fwsetup {",

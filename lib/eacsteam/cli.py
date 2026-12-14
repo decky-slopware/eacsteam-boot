@@ -181,7 +181,7 @@ def cmd_status(args):
     s = gather_status()
     lines = [
         f"eacsteam {s['version']}  (state in {s['state_dir']})",
-        f"booted entry:    {s['booted'] or 'stock SteamOS'}",
+        f"booted entry:    {({'eac': 'SteamOS EAC', 'sb': 'SteamOS (through eacsteam)'}).get(s['booted'], 'SteamOS (Valve boot loader)')}",
         f"Secure Boot:     {fmt_bool(s['secure_boot'])}" + ("  (Setup Mode)" if s["setup_mode"] else ""),
         f"own SB keys:     {'created' if s['sb_keys_created'] else 'not yet'}",
         f"ESP files:       {'installed' if s['esp_installed'] else 'not installed'} ({s['esp'] or 'ESP not found'})"

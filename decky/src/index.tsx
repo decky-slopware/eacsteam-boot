@@ -349,7 +349,7 @@ function Content() {
             <li>Save and exit. The Ally starts SteamOS EAC</li>
             {st.mok_pending && <li>A blue key screen appears: Enroll MOK, Continue, Yes, type your password (USB keyboard), Reboot</li>}
           </ol>
-          <div style={{ ...small, marginTop: "8px" }}>Stock SteamOS only starts with Secure Boot off; you can turn it off again here anytime.</div>
+          <div style={{ ...small, marginTop: "8px" }}>Plain SteamOS then needs Secure Boot off (or your own keys, under Advanced).</div>
         </>, "Restart into the BIOS")) {
           const r = await bootTo("eac", "bios");
           if (!r.ok) showText("Can't restart into the BIOS", r.output);
@@ -448,52 +448,53 @@ function Content() {
         </PanelSection>
       )}
 
-      {installed && (
-        <PanelSection title="Boot">
-          <PanelSectionRow>
-            <DropdownItem label="Starts by default"
-              description={st?.firmware_default === "stock" && st?.secure_boot && !entries.includes("sb")
-                ? "Stock SteamOS can't start with Secure Boot on, so the Ally skips to the next entry"
-                : undefined}
-              rgOptions={[
-                { data: "eac", label: "SteamOS EAC" },
-                ...(entries.includes("sb") ? [{ data: "sb", label: "SteamOS, Valve kernel" }] : []),
-                { data: "stock", label: "Stock SteamOS" },
-                ...(st?.firmware_default === "other" ? [{ data: "other", label: "Something else" }] : []),
-              ]}
-              selectedOption={st?.firmware_default ?? "stock"}
-              onChange={async (o) => {
-                if (o.data === "other" || o.data === st?.firmware_default) return;
-                await runAction(`default-${o.data}`, `Start ${o.label} by default`);
-                refresh();
-              }} />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem layout="below" disabled={st?.booted === "eac"} onClick={() => restartInto("eac", "Restart into SteamOS EAC")}>
-              Restart into SteamOS EAC
-            </ButtonItem>
-          </PanelSectionRow>
-          {entries.includes("sb") && (
+      {installed && (() => {
+        // "SteamOS" is the normal system: through eacsteam with your own keys (works with Secure
+        // Boot on), otherwise Valve's own boot entry (needs Secure Boot off)
+        const own = entries.includes("sb");
+        const normal = own ? "sb" : "stock";
+        const normalBlocked = !own && !!st?.secure_boot;
+        return (
+          <PanelSection title="Boot">
             <PanelSectionRow>
-              <ButtonItem layout="below" disabled={st?.booted === "sb"} onClick={() => restartInto("sb", "Restart into SteamOS (Valve kernel)")}>
-                Restart into SteamOS, Valve kernel
+              <DropdownItem label="Starts by default"
+                description={st?.firmware_default === "stock" && st?.secure_boot
+                  ? "Valve's boot loader can't start with Secure Boot on, so the Ally skips to the next entry"
+                  : undefined}
+                rgOptions={[
+                  { data: "eac", label: "SteamOS EAC" },
+                  { data: normal, label: "SteamOS" },
+                  ...(own && st?.firmware_default === "stock" ? [{ data: "stock", label: "SteamOS (Valve's boot loader)" }] : []),
+                  ...(st?.firmware_default === "other" ? [{ data: "other", label: "Something else" }] : []),
+                ]}
+                selectedOption={st?.firmware_default ?? "stock"}
+                onChange={async (o) => {
+                  if (o.data === "other" || o.data === st?.firmware_default) return;
+                  await runAction(`default-${o.data}`, `Start ${o.label} by default`);
+                  refresh();
+                }} />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ButtonItem layout="below" disabled={st?.booted === "eac"} onClick={() => restartInto("eac", "Restart into SteamOS EAC")}>
+                Restart into SteamOS EAC
               </ButtonItem>
             </PanelSectionRow>
-          )}
-          <PanelSectionRow>
-            {st?.secure_boot && !entries.includes("sb") ? (
-              <ButtonItem layout="below" description="Needs Secure Boot off; switch it in the BIOS"
-                onClick={async () => { const r = await bootTo("eac", "bios"); if (!r.ok) showText("Can't restart", r.output); }}>
-                Restart into stock SteamOS (via BIOS)
-              </ButtonItem>
-            ) : (
-              <ButtonItem layout="below" disabled={!!st?.secure_boot} onClick={() => restartInto("stock", "Restart into stock SteamOS")}>
-                Restart into stock SteamOS
-              </ButtonItem>
-            )}
-          </PanelSectionRow>
-        </PanelSection>
-      )}
+            <PanelSectionRow>
+              {normalBlocked ? (
+                <ButtonItem layout="below" description="Needs Secure Boot off: restarts into the BIOS. Your own keys (Advanced) remove this step."
+                  onClick={async () => { const r = await bootTo("eac", "bios"); if (!r.ok) showText("Can't restart", r.output); }}>
+                  Restart into SteamOS (via BIOS)
+                </ButtonItem>
+              ) : (
+                <ButtonItem layout="below" disabled={st?.booted === normal || (!own && st?.booted === null)}
+                  onClick={() => restartInto(normal, "Restart into SteamOS")}>
+                  Restart into SteamOS
+                </ButtonItem>
+              )}
+            </PanelSectionRow>
+          </PanelSection>
+        );
+      })()}
 
       {installed && (
         <PanelSection title="Anti-cheat checks">
@@ -547,7 +548,7 @@ function Content() {
               {n?.key_mode === "factory" && (
                 <PanelSectionRow>
                   <ButtonItem layout="below"
-                    description="Lets stock SteamOS (Valve's kernel) start with Secure Boot on, so you never need the BIOS to switch. Needs one key reset in the BIOS."
+                    description="Lets plain SteamOS start with Secure Boot on too, so switching never needs the BIOS. Needs one key reset in the BIOS."
                     onClick={async () => {
                       if (await runAction("own-keys", "Use your own Secure Boot keys")) await runAction("setup", "Set up your own keys");
                       refresh();

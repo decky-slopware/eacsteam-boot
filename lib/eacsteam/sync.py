@@ -211,7 +211,7 @@ def plan_entries(cfg, st, info, boot_uuid, boot_rel, check_esp=True):
         rel = f"{boot_rel}/sb/{os.path.basename(signed)}"
         entries.insert(1 if cfg["DEFAULT_ENTRY"] != "sb" else 0, {
             "id": "sb",
-            "title": f"SteamOS - Valve kernel, Secure Boot (image {slot})",
+            "title": f"SteamOS (image {slot})",
             "kernel_fs_uuid": boot_uuid,
             "kernel": rel,
             "args": bootcfg.sb_args(info["args"]),
