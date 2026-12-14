@@ -324,6 +324,7 @@ function Content() {
   const own = entries.includes("sb");
   const steps = (st?.progress ?? []).filter((p) => p.state !== "skip");
   const setupDone = steps.length > 0 && steps.filter((p) => p.id !== "fortnite").every((p) => p.state === "done");
+  const installed = !!st && st.esp_installed && st.boot_entry.length > 0;
   const failing = (checks ?? []).filter((c) => c.status === "fail");
 
   const restart = async (target: string, play = false) => {
@@ -498,7 +499,7 @@ function Content() {
         </PanelSection>
       )}
 
-      {st && setupDone && (
+      {st && installed && (
         <PanelSection title="Restart into">
           {others.map((e) => (
             <PanelSectionRow key={e.id}>

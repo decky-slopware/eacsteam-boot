@@ -727,7 +727,8 @@ def setup_progress(s=None):
     else:
         add("mok", "todo")
     add("secure-boot", "done" if s["secure_boot"] else "waiting", "" if s["secure_boot"] else "turn it on in the BIOS")
-    if checks and s["booted"] == "eac":
+    # last_check is written on SteamOS + EAC boots only, so it holds on other entries too
+    if checks:
         bad = [c["requirement"] for c in checks if c["status"] == "fail"]
         add("checks", "failed" if bad else "done", ", ".join(bad))
     else:
