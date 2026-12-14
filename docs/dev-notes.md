@@ -333,6 +333,9 @@ mode), swtpm, busybox-static, btrfs-progs, sgdisk, depmod, squashfs-tools. No /d
   setup's install step syncs the menu first and sync raised "SB_ENTRY=yes but there are no
   Secure Boot keys yet" every time, so create_keys was never reached (CLI and plugin). Fix
   (0.2.2): the sb entry is just left out until the owner key is in db.
+- Owner enrollment on the device: db OK, then "sbctl refused to enroll KEK: file is immutable".
+  efivarfs sets FS_IMMUTABLE_FL on vars it creates; sbctl's CheckImmutable scans all key vars
+  before every partial step. Fix: `--ignore-immutable` + chattr -i on the var being written.
 - (old) TODO: tests (unit + QEMU),
   Decky plugin, EGL/Fortnite setup + Steam shortcuts, EAC service mgmt, self-update, README.
 

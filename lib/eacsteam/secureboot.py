@@ -393,7 +393,14 @@ def enroll(actions, with_cachyos_ca=False, assume_yes=False, keep_vendor=True):
     custom = ["--custom"] if (with_cachyos_ca or vendor["db"] or vendor["KEK"] or has_custom_certs()) else []
 
     def enroll_part(part):
-        p = run([*argv, "enroll-keys", "--microsoft", *custom, "--partial", part], check=False, env=env)
+        # efivarfs marks every variable it creates immutable (db after step 1, say); sbctl
+        # refuses any step while any key file has that flag, and the write itself needs it off
+        guid = efi.EFI_IMAGE_SECURITY_DB if part == "db" else efi.EFI_GLOBAL
+        target = f"{efi.EFIVARS}/{part}-{guid}"
+        if os.path.exists(target):
+            subprocess.run(["chattr", "-i", target], capture_output=True)
+        p = run([*argv, "enroll-keys", "--microsoft", *custom, "--ignore-immutable", "--partial", part],
+                check=False, env=env)
         out = (p.stdout or "") + (p.stderr or "")
         if p.returncode != 0:
             raise Error(f"sbctl refused to enroll {part} (nothing after this was changed; the firmware is "
